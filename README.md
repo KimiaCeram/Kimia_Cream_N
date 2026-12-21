@@ -30,10 +30,11 @@
 شماره نسخه = `MAJOR.MINOR` از `package.json` + شماره اجرای workflow (مثلاً `1.0.7`). هر push یک نسخه جدید است. برای نسخه بزرگ‌تر فقط `version` در `package.json` را به `1.1.0` یا `2.0.0` تغییر دهید.
 
 ### امضای اندروید
-برای اینکه APK جدید روی قدیمی نصب شود، کلید امضا باید همیشه یکی باشد. به‌صورت پیش‌فرض از `signing/kimia-release.p12` (کلید داخل ریپو) استفاده می‌شود. برای کلید اختصاصی، در `Settings → Secrets and variables → Actions` این‌ها را بسازید: `ANDROID_KEYSTORE_BASE64`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS`. بعد از انتخاب کلید، دیگر آن را عوض نکنید.
+برای اینکه APK جدید روی قدیمی نصب شود، کلید امضا باید همیشه یکی باشد. کلید داخل ریپو نیست؛ پیش از اولین انتشار در `Settings → Secrets and variables → Actions` این سه Secret را بسازید: `ANDROID_KEYSTORE_BASE64`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS`. بدون آن‌ها ساخت اندروید و Release ناموفق می‌شود. بعد از انتخاب کلید، دیگر آن را عوض نکنید.
 
 ### اجرای محلی
-- `npm run dev:web` — اجرای نسخه مستقل
+- ابتدا `npm install` (به Node.js 22 نیاز دارد)
+- `npm run dev` — اجرای نسخه مستقل
 - `npm run build:web` / `build:desktop` / `build:android`
 
 > فایل‌های اصلی پروژه (TanStack Start و `src/routes`) دست‌نخورده‌اند؛ لایه انتشار فقط فایل اضافه کرده است (`index.html`، `src/main.tsx`، `src/web/`، `vite.config.web.ts`، `desktop/`، `.github/`).

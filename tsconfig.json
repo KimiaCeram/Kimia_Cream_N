@@ -29,8 +29,9 @@
     },
     "allowImportingTsExtensions": true
   },
+  // فقط برنامه‌ی مستقل (همان چیزی که منتشر می‌شود)
   "include": [
-    "src",
-    "server"
+    "src/main.tsx",
+    "src/web"
   ]
 }
