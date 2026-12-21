@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Vazirmatn", Tahoma, sans-serif;
+  --color-ink: #1c1917;
+  --color-muted: #78716c;
+  --color-paper: #f6f3ee;
+  --color-card: #fffcf8;
+  --color-line: #e7e0d6;
+  --color-clay: #9a3412;
+  --color-clay-soft: #fff1e8;
+  --color-night: #1c1917;
+  --color-ok: #166534;
+  --color-ok-soft: #dcfce7;
+  --color-wait: #9a3412;
+  --color-wait-soft: #ffedd5;
+  --color-bad: #991b1b;
+  --color-bad-soft: #fee2e2;
+  --color-info: #1e3a8a;
+  --color-info-soft: #dbeafe;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html,
+  body {
+    min-height: 100%;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.page-in { animation: page-in 0.28s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.stamp {
+  width: 7.5rem;
+  aspect-ratio: 1;
+  border: 3px solid #9a3412;
+  color: #9a3412;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-size: 0.65rem;
+  line-height: 1.3;
+  transform: rotate(-8deg);
+  background: transparent;
+}

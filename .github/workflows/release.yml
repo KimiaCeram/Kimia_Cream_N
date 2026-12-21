@@ -1,0 +1,135 @@
+name: Build & Release
+
+# با هر push روی main یک نسخه جدید ساخته و منتشر می‌شود:
+#   نسخه = MAJOR.MINOR از package.json + شماره اجرا   (مثلاً 1.0.7)
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  REPO_NAME: ${{ github.event.repository.name }}
+  # اتصال به Appwrite (در Settings → Secrets and variables → Actions → Variables)
+  VITE_APPWRITE_ENDPOINT: ${{ vars.APPWRITE_ENDPOINT }}
+  VITE_APPWRITE_PROJECT_ID: ${{ vars.APPWRITE_PROJECT_ID }}
+  VITE_APPWRITE_DATABASE_ID: ${{ vars.APPWRITE_DATABASE_ID }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          MM=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          echo "version=${MM}.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+  web:
+    needs: version
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      APP_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:web
+      - uses: actions/configure-pages@v5
+        with: { enablement: true }
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: dist-web }
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  desktop:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run: { shell: bash }
+    env:
+      APP_VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:desktop
+      - run: node scripts/prepare-desktop.mjs
+      - run: npm install --prefix desktop --no-audit --no-fund
+      - run: npx electron-builder --config electron-builder.yml --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            release-desktop/*.exe
+            release-desktop/*.dmg
+            release-desktop/*.zip
+            release-desktop/*.AppImage
+            release-desktop/*.blockmap
+            release-desktop/latest*.yml
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      APP_VERSION: ${{ needs.version.outputs.version }}
+      VERSION_CODE: ${{ github.run_number }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run build:android
+      - run: npx cap add android
+      - run: bash scripts/android-prepare.sh
+      - run: npx cap sync android
+      - run: ./gradlew assembleRelease --no-daemon
+        working-directory: android
+      - run: bash scripts/android-sign.sh "KimiaCeram-${APP_VERSION}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          if-no-files-found: error
+          path: KimiaCeram-*.apk
+
+  release:
+    needs: [version, desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: assets, merge-multiple: true }
+      - run: ls -la assets
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          name: نسخه ${{ needs.version.outputs.version }}
+          generate_release_notes: true
+          make_latest: true
+          files: assets/*

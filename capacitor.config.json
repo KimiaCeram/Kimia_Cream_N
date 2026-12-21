@@ -1,0 +1,6 @@
+{
+  "appId": "ir.kimiaceram.app",
+  "appName": "کیمیا سرام",
+  "webDir": "dist-web",
+  "android": { "allowMixedContent": false }
+}

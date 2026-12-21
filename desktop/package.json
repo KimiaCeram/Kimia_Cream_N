@@ -1,0 +1,12 @@
+{
+  "name": "kimia-ceram-desktop",
+  "productName": "Kimia Ceram",
+  "version": "1.0.0",
+  "description": "سامانه هوشمند مدیریت کیمیا سرام",
+  "author": "Kimia Ceram",
+  "main": "main.cjs",
+  "private": true,
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  }
+}

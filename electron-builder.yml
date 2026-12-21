@@ -1,0 +1,30 @@
+appId: ir.kimiaceram.app
+productName: Kimia Ceram
+copyright: Kimia Ceram
+directories:
+  app: desktop
+  buildResources: resources
+  output: release-desktop
+# آدرس ریپو هنگام بیلد از GitHub Actions پر می‌شود (برای به‌روزرسانی خودکار)
+publish:
+  provider: github
+  owner: ${env.GITHUB_REPOSITORY_OWNER}
+  repo: ${env.REPO_NAME}
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  artifactName: KimiaCeram-Setup-${version}.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+mac:
+  target:
+    - { target: dmg, arch: [x64, arm64] }
+    - { target: zip, arch: [x64, arm64] }
+  category: public.app-category.business
+  identity: null
+  artifactName: KimiaCeram-${version}-${arch}.${ext}
+linux:
+  target: [{ target: AppImage, arch: [x64] }]
+  category: Office
+  artifactName: KimiaCeram-${version}.${ext}

@@ -1,0 +1,435 @@
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import type { CaseFile, AppState } from "@/lib/app/model";
+import { cloudEnabled, emailOf, account, getRealtimeClient, APPWRITE, ID } from "./client";
+import {
+  fetchCases,
+  fetchNotices,
+  fetchPolicy,
+  fetchProfiles,
+  localize,
+  setActive,
+  upsertCases,
+  upsertNotices,
+  upsertPolicy,
+  createProfileAfterSignup,
+  rpcApprove,
+  rpcReject,
+  rpcReturn,
+  rpcStop,
+  rpcNewVersion,
+} from "./sync";
+import type { SignupInput } from "@/lib/app/accounts";
+import type { Slot } from "@/lib/app/model";
+
+type Notice = AppState["notices"][number];
+type Result = { error?: string; info?: string };
+
+export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppState>>) {
+  const [ready, setReady] = useState(!cloudEnabled);
+  const [syncError, setSyncError] = useState(false);
+  const latest = useRef(data);
+  latest.current = data;
+  const uid = useRef<string | null>(null);
+  const unsubRef = useRef<(() => void) | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const running = useRef(false);
+  const dirty = useRef(false);
+  const last = useRef({
+    cases: new Map<string, string>(),
+    notices: new Map<string, string>(),
+    policy: "",
+    active: new Map<string, boolean>(),
+  });
+
+  const resetLocal = useCallback(() => {
+    uid.current = null;
+    last.current = { cases: new Map(), notices: new Map(), policy: "", active: new Map() };
+    setData((d) => ({ ...d, session: null, staff: [], cases: [], notices: [] }));
+  }, [setData]);
+
+  const unsubscribe = useCallback(() => {
+    if (unsubRef.current) {
+      unsubRef.current();
+      unsubRef.current = null;
+    }
+  }, []);
+
+  const subscribe = useCallback(() => {
+    unsubscribe();
+    if (!cloudEnabled) return;
+
+    const db = APPWRITE.databaseId;
+    const channels = [
+      `databases.${db}.collections.${APPWRITE.collections.cases}.documents`,
+      `databases.${db}.collections.${APPWRITE.collections.notices}.documents`,
+      `databases.${db}.collections.${APPWRITE.collections.appSettings}.documents`,
+      `databases.${db}.collections.${APPWRITE.collections.profiles}.documents`,
+    ];
+
+    const unsub = getRealtimeClient().subscribe(channels, async (event: any) => {
+      const events = event.events as string[];
+      const payload = event.payload as any;
+
+      // cases
+      if (events.some((e) => e.includes(`.${APPWRITE.collections.cases}.`))) {
+        if (!payload?.data || payload.updated_by === uid.current) return;
+        const c = (await localize([payload.data as CaseFile]))[0];
+        last.current.cases.set(c.id, JSON.stringify(c));
+        setData((d) => ({
+          ...d,
+          cases: d.cases.some((x) => x.id === c.id)
+            ? d.cases.map((x) => (x.id === c.id ? c : x))
+            : [c, ...d.cases],
+        }));
+        return;
+      }
+
+      // notices
+      if (events.some((e) => e.includes(`.${APPWRITE.collections.notices}.`))) {
+        if (!payload?.data || payload.updated_by === uid.current) return;
+        const n = payload.data as Notice;
+        last.current.notices.set(n.id, JSON.stringify(n));
+        setData((d) => ({
+          ...d,
+          notices: d.notices.some((x) => x.id === n.id)
+            ? d.notices.map((x) => (x.id === n.id ? n : x))
+            : [n, ...d.notices],
+        }));
+        return;
+      }
+
+      // policy
+      if (events.some((e) => e.includes(`.${APPWRITE.collections.appSettings}.`))) {
+        if (payload?.$id !== "policy" || !payload?.data || payload.updated_by === uid.current) return;
+        last.current.policy = JSON.stringify(payload.data);
+        setData((d) => ({ ...d, policy: payload.data }));
+        return;
+      }
+
+      // profiles
+      if (events.some((e) => e.includes(`.${APPWRITE.collections.profiles}.`))) {
+        try {
+          const staff = await fetchProfiles();
+          last.current.active = new Map(staff.map((s) => [s.id, s.active]));
+          const me = staff.find((s) => s.id === uid.current);
+          if (!me || !me.active) {
+            unsubscribe();
+            await account().deleteSession("current");
+            resetLocal();
+            return;
+          }
+          setData((d) => ({ ...d, staff }));
+        } catch {
+          /* retry later */
+        }
+      }
+    });
+
+    unsubRef.current = unsub;
+  }, [resetLocal, setData, unsubscribe]);
+
+  const loadAll = useCallback(
+    async (id: string): Promise<"ok" | "pending"> => {
+      const staff = await fetchProfiles();
+      const me = staff.find((s) => s.id === id);
+      if (!me || !me.active) return "pending";
+      const [cases, notices, policy] = await Promise.all([
+        fetchCases(),
+        fetchNotices(),
+        fetchPolicy(),
+      ]);
+      last.current = {
+        cases: new Map(cases.map((c) => [c.id, JSON.stringify(c)])),
+        notices: new Map(notices.map((n) => [n.id, JSON.stringify(n)])),
+        policy: policy ? JSON.stringify(policy) : "",
+        active: new Map(staff.map((s) => [s.id, s.active])),
+      };
+      uid.current = id;
+      setData((d) => ({
+        ...d,
+        session: id,
+        staff,
+        cases,
+        notices,
+        policy: policy ?? d.policy,
+      }));
+      subscribe();
+      return "ok";
+    },
+    [setData, subscribe],
+  );
+
+  // بازیابی نشست قبلی
+  useEffect(() => {
+    if (!cloudEnabled) return;
+    let alive = true;
+    (async () => {
+      try {
+        const user = await account().get();
+        if (!alive) return;
+        if ((await loadAll(user.$id)) === "pending") {
+          await account().deleteSession("current");
+        }
+      } catch {
+        /* offline or no session → login page */
+      } finally {
+        if (alive) setReady(true);
+      }
+    })();
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, [loadAll, unsubscribe]);
+
+  // ارسال تغییرات محلی به سرور
+  const pushDiff = useCallback(async () => {
+    const id = uid.current;
+    if (!id) return;
+    const d = latest.current,
+      L = last.current;
+    const cs = d.cases
+      .map((c) => [c, JSON.stringify(c)] as const)
+      .filter(([c, j]) => L.cases.get(c.id) !== j);
+    if (cs.length) {
+      await upsertCases(
+        cs.map(([c]) => c),
+        id,
+      );
+      cs.forEach(([c, j]) => L.cases.set(c.id, j));
+    }
+    const ns = d.notices
+      .map((n) => [n, JSON.stringify(n)] as const)
+      .filter(([n, j]) => L.notices.get(n.id) !== j);
+    if (ns.length) {
+      await upsertNotices(
+        ns.map(([n]) => n),
+        id,
+      );
+      ns.forEach(([n, j]) => L.notices.set(n.id, j));
+    }
+    const pj = JSON.stringify(d.policy);
+    if (pj !== L.policy) {
+      await upsertPolicy(d.policy, id);
+      L.policy = pj;
+    }
+    for (const s of d.staff) {
+      if (L.active.has(s.id) && L.active.get(s.id) !== s.active) {
+        await setActive(s.id, s.active);
+        L.active.set(s.id, s.active);
+      }
+    }
+  }, []);
+
+  const flush = useCallback(async () => {
+    if (running.current) {
+      dirty.current = true;
+      return;
+    }
+    running.current = true;
+    try {
+      do {
+        dirty.current = false;
+        await pushDiff();
+      } while (dirty.current);
+      setSyncError(false);
+    } catch (e) {
+      console.error("sync failed", e);
+      setSyncError(true);
+    } finally {
+      running.current = false;
+    }
+  }, [pushDiff]);
+
+  useEffect(() => {
+    if (!cloudEnabled || !uid.current) return;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void flush(), 350);
+  }, [data, flush]);
+
+  useEffect(() => {
+    if (!cloudEnabled) return;
+    const on = () => void flush();
+    window.addEventListener("online", on);
+    return () => window.removeEventListener("online", on);
+  }, [flush]);
+
+  const login = useCallback(
+    async (username: string, password: string): Promise<Result> => {
+      try {
+        await account().createEmailPasswordSession(emailOf(username), password);
+        const user = await account().get();
+        if ((await loadAll(user.$id)) === "pending") {
+          await account().deleteSession("current");
+          return { error: "حساب شما هنوز توسط مدیر سیستم تأیید نشده است." };
+        }
+        return {};
+      } catch (e: any) {
+        const msg = e?.message || "";
+        if (/invalid|credentials|password|user/i.test(msg)) {
+          return { error: "نام کاربری یا رمز اشتباه است" };
+        }
+        return { error: "ارتباط با سرور برقرار نشد" };
+      }
+    },
+    [loadAll],
+  );
+
+  const signup = useCallback(
+    async (i: SignupInput): Promise<Result> => {
+      try {
+        const email = emailOf(i.username);
+        const user = await account().create(
+          ID.unique(),
+          email,
+          i.password,
+          i.name.trim() || i.username.trim(),
+        );
+        // session after create
+        try {
+          await account().createEmailPasswordSession(email, i.password);
+        } catch {
+          /* already has session in some versions */
+        }
+        // create profile document
+        await createProfileAfterSignup(
+          user.$id,
+          i.username,
+          i.name,
+          i.role,
+        );
+        if ((await loadAll(user.$id)) === "pending") {
+          await account().deleteSession("current");
+          return {
+            info: "ثبت‌نام انجام شد. پس از تأیید مدیر سیستم می‌توانید وارد شوید.",
+          };
+        }
+        return {};
+      } catch (e: any) {
+        const msg = e?.message || "";
+        if (/already|exists|registered|unique/i.test(msg)) {
+          return { error: "این نام کاربری قبلاً ثبت شده است." };
+        }
+        return { error: "ثبت‌نام انجام نشد: " + msg };
+      }
+    },
+    [loadAll],
+  );
+
+  const logout = useCallback(async () => {
+    unsubscribe();
+    uid.current = null;
+    try {
+      await account().deleteSession("current");
+    } catch {
+      /* ignore */
+    }
+    resetLocal();
+  }, [resetLocal, unsubscribe]);
+
+  const applyRpc = useCallback(
+    (c: CaseFile, notice?: Notice) => {
+      last.current.cases.set(c.id, JSON.stringify(c));
+      if (notice?.id) last.current.notices.set(notice.id, JSON.stringify(notice));
+      setData((d) => {
+        const cases = d.cases.map((x) => (x.id === c.id ? c : x));
+        const notices = notice?.id
+          ? d.notices.some((x) => x.id === notice.id)
+            ? d.notices.map((x) => (x.id === notice.id ? notice : x))
+            : [notice, ...d.notices]
+          : d.notices;
+        return { ...d, cases, notices };
+      });
+    },
+    [setData],
+  );
+
+  const secureApprove = useCallback(
+    async (
+      caseId: string,
+      method: "stamp" | "sign",
+      dataUrl?: string,
+    ): Promise<{ error?: string }> => {
+      if (!cloudEnabled) return { error: "اتصال ابری فعال نیست" };
+      try {
+        const r = await rpcApprove(caseId, method, dataUrl);
+        applyRpc(r.case, r.notice);
+        return {};
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : "تأیید انجام نشد" };
+      }
+    },
+    [applyRpc],
+  );
+
+  const secureReject = useCallback(
+    async (caseId: string, reason: string): Promise<{ error?: string }> => {
+      if (!cloudEnabled) return { error: "اتصال ابری فعال نیست" };
+      try {
+        const r = await rpcReject(caseId, reason);
+        applyRpc(r.case, r.notice);
+        return {};
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : "رد انجام نشد" };
+      }
+    },
+    [applyRpc],
+  );
+
+  const secureReturn = useCallback(
+    async (caseId: string, to: Slot, reason: string): Promise<{ error?: string }> => {
+      if (!cloudEnabled) return { error: "اتصال ابری فعال نیست" };
+      try {
+        const r = await rpcReturn(caseId, to, reason);
+        applyRpc(r.case, r.notice);
+        return {};
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : "برگشت انجام نشد" };
+      }
+    },
+    [applyRpc],
+  );
+
+  const secureStop = useCallback(
+    async (caseId: string, reason: string): Promise<{ error?: string }> => {
+      if (!cloudEnabled) return { error: "اتصال ابری فعال نیست" };
+      try {
+        const r = await rpcStop(caseId, reason);
+        applyRpc(r.case, r.notice);
+        return {};
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : "توقف انجام نشد" };
+      }
+    },
+    [applyRpc],
+  );
+
+  const secureNewVersion = useCallback(
+    async (caseId: string, name: string, url: string): Promise<{ error?: string }> => {
+      if (!cloudEnabled) return { error: "اتصال ابری فعال نیست" };
+      try {
+        const r = await rpcNewVersion(caseId, name, url);
+        applyRpc(r.case, r.notice);
+        return {};
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : "نسخه جدید ثبت نشد" };
+      }
+    },
+    [applyRpc],
+  );
+
+  return {
+    ready,
+    syncError,
+    cloudEnabled,
+    login,
+    signup,
+    logout,
+    secureApprove,
+    secureReject,
+    secureReturn,
+    secureStop,
+    secureNewVersion,
+    flush,
+  };
+}
