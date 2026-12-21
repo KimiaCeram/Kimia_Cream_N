@@ -1,30 +1,29 @@
-import { Client, Account, Databases, Storage, ID, Query, Permission, Role } from "appwrite";
+import { Client, Account, TablesDB, Storage, ID, Query, Permission, Role } from "appwrite";
 
-const endpoint = import.meta.env.VITE_APPWRITE_ENDPOINT as string | undefined;
-const projectId = import.meta.env.VITE_APPWRITE_PROJECT_ID as string | undefined;
-const databaseId = (import.meta.env.VITE_APPWRITE_DATABASE_ID as string | undefined) || "kimia_main";
+const endpoint = (import.meta.env.VITE_APPWRITE_ENDPOINT as string | undefined) || "https://fra.cloud.appwrite.io/v1";
+const projectId = (import.meta.env.VITE_APPWRITE_PROJECT_ID as string | undefined) || "6b283ad1000dc0b1b1e2";
+const databaseId = (import.meta.env.VITE_APPWRITE_DATABASE_ID as string | undefined) || "6b283d7b00357f7f70d8";
 
-/** اگر Endpoint و Project ID هنگام بیلد تنظیم شده باشد، حالت آنلاین فعال است. */
+/** اتصال Appwrite با مقادیر پروژه؛ مقادیر عمومی و قابل override در زمان build هستند. */
 export const cloudEnabled = Boolean(endpoint && projectId);
 
 export const APPWRITE = {
   endpoint: endpoint || "",
   projectId: projectId || "",
   databaseId,
-  collections: {
+  tables: {
     profiles: "profiles",
-    cases: "cases",
-    notices: "notices",
-    appSettings: "app_settings",
+    cases: "6b295a5a001cb806678b",
+    notices: "6b295ae60020c4f95053",
+    appSettings: "6b295b5700261339ba19",
   },
   bucketId: "case-files",
 } as const;
 
 let _client: Client | null = null;
 let _account: Account | null = null;
-let _databases: Databases | null = null;
+let _tablesDB: TablesDB | null = null;
 let _storage: Storage | null = null;
-let _realtimeClient: Client | null = null;
 
 function getClient(): Client {
   if (!_client) {
@@ -39,9 +38,9 @@ export const account = (): Account => {
   return _account;
 };
 
-export const databases = (): Databases => {
-  if (!_databases) _databases = new Databases(getClient());
-  return _databases;
+export const tablesDB = (): TablesDB => {
+  if (!_tablesDB) _tablesDB = new TablesDB(getClient());
+  return _tablesDB;
 };
 
 export const storage = (): Storage => {

@@ -20,9 +20,9 @@ concurrency:
 env:
   REPO_NAME: ${{ github.event.repository.name }}
   # اتصال به Appwrite (در Settings → Secrets and variables → Actions → Variables)
-  VITE_APPWRITE_ENDPOINT: ${{ vars.APPWRITE_ENDPOINT }}
-  VITE_APPWRITE_PROJECT_ID: ${{ vars.APPWRITE_PROJECT_ID }}
-  VITE_APPWRITE_DATABASE_ID: ${{ vars.APPWRITE_DATABASE_ID }}
+  VITE_APPWRITE_ENDPOINT: ${{ vars.APPWRITE_ENDPOINT || 'https://fra.cloud.appwrite.io/v1' }}
+  VITE_APPWRITE_PROJECT_ID: ${{ vars.APPWRITE_PROJECT_ID || '6b283ad1000dc0b1b1e2' }}
+  VITE_APPWRITE_DATABASE_ID: ${{ vars.APPWRITE_DATABASE_ID || '6b283d7b00357f7f70d8' }}
 
 jobs:
   version:

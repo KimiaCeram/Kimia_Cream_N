@@ -60,10 +60,10 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
 
     const db = APPWRITE.databaseId;
     const channels = [
-      `databases.${db}.collections.${APPWRITE.collections.cases}.documents`,
-      `databases.${db}.collections.${APPWRITE.collections.notices}.documents`,
-      `databases.${db}.collections.${APPWRITE.collections.appSettings}.documents`,
-      `databases.${db}.collections.${APPWRITE.collections.profiles}.documents`,
+      `tablesdb.${db}.tables.${APPWRITE.tables.cases}.rows`,
+      `tablesdb.${db}.tables.${APPWRITE.tables.notices}.rows`,
+      `tablesdb.${db}.tables.${APPWRITE.tables.appSettings}.rows`,
+      `tablesdb.${db}.tables.${APPWRITE.tables.profiles}.rows`,
     ];
 
     const unsub = getRealtimeClient().subscribe(channels, async (event: any) => {
@@ -71,9 +71,10 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
       const payload = event.payload as any;
 
       // cases
-      if (events.some((e) => e.includes(`.${APPWRITE.collections.cases}.`))) {
+      if (events.some((e) => e.includes(`.${APPWRITE.tables.cases}.`))) {
         if (!payload?.data || payload.updated_by === uid.current) return;
-        const c = (await localize([payload.data as CaseFile]))[0];
+        const parsed = typeof payload.data === "string" ? JSON.parse(payload.data) as CaseFile : payload.data as CaseFile;
+        const c = (await localize([{ ...parsed, id: parsed.id || payload.$id }]))[0];
         last.current.cases.set(c.id, JSON.stringify(c));
         setData((d) => ({
           ...d,
@@ -85,9 +86,9 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
       }
 
       // notices
-      if (events.some((e) => e.includes(`.${APPWRITE.collections.notices}.`))) {
+      if (events.some((e) => e.includes(`.${APPWRITE.tables.notices}.`))) {
         if (!payload?.data || payload.updated_by === uid.current) return;
-        const n = payload.data as Notice;
+        const n = (typeof payload.data === "string" ? JSON.parse(payload.data) : payload.data) as Notice;
         last.current.notices.set(n.id, JSON.stringify(n));
         setData((d) => ({
           ...d,
@@ -99,15 +100,16 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
       }
 
       // policy
-      if (events.some((e) => e.includes(`.${APPWRITE.collections.appSettings}.`))) {
+      if (events.some((e) => e.includes(`.${APPWRITE.tables.appSettings}.`))) {
         if (payload?.$id !== "policy" || !payload?.data || payload.updated_by === uid.current) return;
-        last.current.policy = JSON.stringify(payload.data);
-        setData((d) => ({ ...d, policy: payload.data }));
+        const policy = typeof payload.data === "string" ? JSON.parse(payload.data) : payload.data;
+        last.current.policy = JSON.stringify(policy);
+        setData((d) => ({ ...d, policy }));
         return;
       }
 
       // profiles
-      if (events.some((e) => e.includes(`.${APPWRITE.collections.profiles}.`))) {
+      if (events.some((e) => e.includes(`.${APPWRITE.tables.profiles}.`))) {
         try {
           const staff = await fetchProfiles();
           last.current.active = new Map(staff.map((s) => [s.id, s.active]));

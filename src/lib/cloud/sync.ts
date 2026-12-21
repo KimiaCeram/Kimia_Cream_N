@@ -1,7 +1,7 @@
 import type { CaseFile, AppState, Role, Staff, Slot } from "@/lib/app/model";
 import {
   account,
-  databases,
+  tablesDB,
   storage,
   APPWRITE,
   ID,
@@ -10,7 +10,7 @@ import {
 } from "./client";
 
 const DB = () => APPWRITE.databaseId;
-const COL = APPWRITE.collections;
+const TBL = APPWRITE.tables;
 const BUCKET = APPWRITE.bucketId;
 const PFX = "awfile:"; // prefix for stored file ids
 
@@ -19,6 +19,12 @@ const uploaded = new Map<string, string>();
 
 type Notice = AppState["notices"][number];
 type Policy = AppState["policy"];
+
+function parseJson<T>(value: unknown): T {
+  if (typeof value === "string") return JSON.parse(value) as T;
+  return value as T;
+}
+function jsonColumn(value: unknown): string { return JSON.stringify(value); }
 
 // ───────── پروفایل‌ها ─────────
 type ProfileRow = {
@@ -45,15 +51,12 @@ export const mapProfile = (r: ProfileRow): Staff => ({
 });
 
 export async function fetchProfiles(): Promise<Staff[]> {
-  const res = await databases().listDocuments(DB(), COL.profiles, [
-    Query.orderAsc("created_at"),
-    Query.limit(200),
-  ]);
-  return (res.documents as unknown as ProfileRow[]).map(mapProfile);
+  const res = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.profiles, queries: [Query.orderAsc("$createdAt"), Query.limit(200)] });
+  return (res.rows as unknown as ProfileRow[]).map(mapProfile);
 }
 
 export async function setActive(id: string, active: boolean) {
-  await databases().updateDocument(DB(), COL.profiles, id, { active });
+  await tablesDB().updateRow({ databaseId: DB(), tableId: TBL.profiles, rowId: id, data: { active } });
 }
 
 /** ایجاد پروفایل پس از ثبت‌نام (معادل handle_new_user) */
@@ -63,7 +66,7 @@ export async function createProfileAfterSignup(
   name: string,
   requestedRole: string,
 ): Promise<Staff> {
-  const existing = await databases().listDocuments(DB(), COL.profiles, [Query.limit(1)]);
+  const existing = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.profiles, queries: [Query.limit(1)] });
   const isFirst = existing.total === 0;
 
   let role: Role = "sales";
@@ -114,7 +117,7 @@ export async function createProfileAfterSignup(
   }
 
   const personnel = String(2000 + existing.total + 1);
-  const doc = await databases().createDocument(DB(), COL.profiles, userId, {
+  const doc = await tablesDB().createRow({ databaseId: DB(), tableId: TBL.profiles, rowId: userId, data: {
     username: username.trim().toLowerCase(),
     name: name.trim() || "کاربر",
     role,
@@ -123,7 +126,7 @@ export async function createProfileAfterSignup(
     personnel,
     active: isFirst,
     created_at: new Date().toISOString(),
-  });
+  } });
   return mapProfile(doc as unknown as ProfileRow);
 }
 
@@ -197,29 +200,23 @@ async function toStored(c: CaseFile): Promise<CaseFile> {
 
 // ───────── خواندن ─────────
 export async function fetchCases(): Promise<CaseFile[]> {
-  const res = await databases().listDocuments(DB(), COL.cases, [
-    Query.orderDesc("$createdAt"),
-    Query.limit(500),
-  ]);
-  const cases = res.documents.map((d) => {
-    const data = (d as any).data as CaseFile;
+  const res = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.cases, queries: [Query.orderDesc("$createdAt"), Query.limit(500)] });
+  const cases = res.rows.map((d: any) => {
+    const data = parseJson<CaseFile>(d.data);
     return { ...data, id: data.id || d.$id };
   });
   return localize(cases);
 }
 
 export async function fetchNotices(): Promise<Notice[]> {
-  const res = await databases().listDocuments(DB(), COL.notices, [
-    Query.orderDesc("$createdAt"),
-    Query.limit(200),
-  ]);
-  return res.documents.map((d) => (d as any).data as Notice);
+  const res = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.notices, queries: [Query.orderDesc("$createdAt"), Query.limit(200)] });
+  return res.rows.map((d: any) => parseJson<Notice>(d.data));
 }
 
 export async function fetchPolicy(): Promise<Policy | null> {
   try {
-    const doc = await databases().getDocument(DB(), COL.appSettings, "policy");
-    return ((doc as any).data as Policy) ?? null;
+    const doc = await tablesDB().getRow({ databaseId: DB(), tableId: TBL.appSettings, rowId: "policy" });
+    return doc?.data ? parseJson<Policy>(doc.data) : null;
   } catch {
     return null;
   }
@@ -230,43 +227,43 @@ export async function upsertCases(cases: CaseFile[], uid: string) {
   for (const c of cases) {
     const stored = await toStored(c);
     const payload = {
-      data: stored,
+      data: jsonColumn(stored),
       updated_by: uid,
       updated_at: new Date().toISOString(),
     };
     try {
-      await databases().updateDocument(DB(), COL.cases, c.id, payload);
+      await tablesDB().updateRow({ databaseId: DB(), tableId: TBL.cases, rowId: c.id, data: payload });
     } catch {
-      await databases().createDocument(DB(), COL.cases, c.id, payload);
+      await tablesDB().createRow({ databaseId: DB(), tableId: TBL.cases, rowId: c.id, data: payload });
     }
   }
 }
 
 export async function upsertNotices(ns: Notice[], uid: string) {
   for (const n of ns) {
-    const payload = { data: n, updated_by: uid };
+    const payload = { data: jsonColumn(n), updated_by: uid };
     try {
-      await databases().updateDocument(DB(), COL.notices, n.id, payload);
+      await tablesDB().updateRow({ databaseId: DB(), tableId: TBL.notices, rowId: n.id, data: payload });
     } catch {
-      await databases().createDocument(DB(), COL.notices, n.id, payload);
+      await tablesDB().createRow({ databaseId: DB(), tableId: TBL.notices, rowId: n.id, data: payload });
     }
   }
 }
 
 export async function upsertPolicy(p: Policy, uid: string) {
   const payload = {
-    data: p,
+    data: jsonColumn(p),
     updated_by: uid,
     updated_at: new Date().toISOString(),
   };
   try {
-    await databases().updateDocument(DB(), COL.appSettings, "policy", payload);
+    await tablesDB().updateRow({ databaseId: DB(), tableId: TBL.appSettings, rowId: "policy", data: payload });
   } catch {
-    await databases().createDocument(DB(), COL.appSettings, "policy", payload);
+    await tablesDB().createRow({ databaseId: DB(), tableId: TBL.appSettings, rowId: "policy", data: payload });
   }
 }
 
-// ───────── منطق امن گردش‌کار (معادل RPCهای سرور) ─────────
+// ───────── گردش‌کار سمت کلاینت؛ برای امنیت عملیاتی باید به Function منتقل شود ─────────
 function nowTehran(): string {
   return new Date().toLocaleString("fa-IR", {
     timeZone: "Asia/Tehran",
@@ -309,25 +306,25 @@ function approvalPath(needAcc: boolean, needFin: boolean): string[] {
 
 async function getMyProfile(): Promise<Staff> {
   const me = await account().get();
-  const doc = await databases().getDocument(DB(), COL.profiles, me.$id);
+  const doc = await tablesDB().getRow({ databaseId: DB(), tableId: TBL.profiles, rowId: me.$id });
   const p = mapProfile(doc as unknown as ProfileRow);
   if (!p.active) throw new Error("UNAUTHORIZED");
   return p;
 }
 
 async function loadCase(caseId: string): Promise<CaseFile> {
-  const doc = await databases().getDocument(DB(), COL.cases, caseId);
-  const data = (doc as any).data as CaseFile;
+  const doc = await tablesDB().getRow({ databaseId: DB(), tableId: TBL.cases, rowId: caseId });
+  const data = parseJson<CaseFile>(doc.data);
   return { ...data, id: data.id || doc.$id };
 }
 
 async function saveCase(c: CaseFile, uid: string): Promise<CaseFile> {
   const stored = await toStored(c);
-  await databases().updateDocument(DB(), COL.cases, c.id, {
-    data: stored,
+  await tablesDB().updateRow({ databaseId: DB(), tableId: TBL.cases, rowId: c.id, data: {
+    data: jsonColumn(stored),
     updated_by: uid,
     updated_at: new Date().toISOString(),
-  });
+  } });
   const [localized] = await localize([stored]);
   return localized;
 }
@@ -340,10 +337,10 @@ async function insertNotice(text: string, caseId: string, uid: string): Promise<
     caseId,
     read: false,
   };
-  await databases().createDocument(DB(), COL.notices, n.id, {
-    data: n,
+  await tablesDB().createRow({ databaseId: DB(), tableId: TBL.notices, rowId: n.id, data: {
+    data: jsonColumn(n),
     updated_by: uid,
-  });
+  } });
   return n;
 }
 
