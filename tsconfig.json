@@ -32,6 +32,7 @@
   // فقط برنامه‌ی مستقل (همان چیزی که منتشر می‌شود)
   "include": [
     "src/main.tsx",
-    "src/web"
+    "src/web",
+    "functions/kimia-api/main.ts"
   ]
 }

@@ -8,3 +8,5 @@ release-desktop
 desktop/web
 desktop/node_modules
 desktop/icon.png
+functions/kimia-api/dist
+functions/kimia-api/code.tar.gz

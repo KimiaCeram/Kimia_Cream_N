@@ -1,0 +1,1 @@
+{ "name": "kimia-api", "private": true, "type": "module", "dependencies": { "node-appwrite": "^20.0.0" } }

@@ -389,7 +389,7 @@ export function KimiaApp() {
                     returned: false,
                     stopped: false,
                     history: [{ at: nowStamp(), actor: who.name, action: "بارگذاری تصویر حواله", note: item.originalName }],
-                    marks: [],
+                    marks: [{ id: "m" + Date.now(), slot: "sales", user: who.name, title: who.title, at: nowStamp(), method: "stamp", stale: false }],
                     attachments: [],
                     messages: [],
                     exit: null,

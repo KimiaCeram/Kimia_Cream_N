@@ -1,4 +1,4 @@
-import { Client, Account, TablesDB, Storage, ID, Query, Permission, Role } from "appwrite";
+import { Client, Account, TablesDB, Storage, Functions, ID, Query, Permission, Role } from "appwrite";
 
 const endpoint = (import.meta.env.VITE_APPWRITE_ENDPOINT as string | undefined) || "https://fra.cloud.appwrite.io/v1";
 const projectId = (import.meta.env.VITE_APPWRITE_PROJECT_ID as string | undefined) || "6b283ad1000dc0b1b1e2";
@@ -47,6 +47,8 @@ export const storage = (): Storage => {
   if (!_storage) _storage = new Storage(getClient());
   return _storage;
 };
+
+export const functions = (): Functions => new Functions(getClient());
 
 /** Returns the shared client for realtime.subscribe(channels, callback) */
 export const getRealtimeClient = (): Client => getClient();
