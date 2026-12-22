@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 /** صفحه‌های حواله به صورت تصویر؛ هم برای عکس و هم برای PDF */
 export type DocPages = { status: "loading" | "ready" | "failed"; pages: string[]; pdf: boolean };
 
-async function download(url: string) {
+export async function download(url: string) {
   const headers: Record<string, string> = {};
   // Appwrite وقتی کوکی شخص ثالث بسته است، نشست را اینجا نگه می‌دارد
   const fallback = url.startsWith("http") ? localStorage.getItem("cookieFallback") : null;

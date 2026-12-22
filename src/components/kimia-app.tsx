@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { MouseEvent } from "react";
-import { useDocPages } from "@/lib/app/use-doc-pages";
+import { reportSaveError, saveFile } from "@/lib/save-file";
+import { download, useDocPages } from "@/lib/app/use-doc-pages";
 import { detectPaper, FULL_PAGE, slotPos, toQuad, type Pos, type Pt, type Quad } from "@/lib/app/placement";
 import { Bell, FileText, LayoutDashboard, LogOut, Menu, Scale, Search, Settings, Upload, Users, X } from "lucide-react";
 import {
@@ -726,7 +727,7 @@ function CaseView(props: {
             <button type="button" className="rounded bg-paper px-2 py-1" onClick={() => setZoom((z) => Math.min(2, z + 0.25))}>بزرگ</button>
             <button type="button" className="rounded bg-paper px-2 py-1" onClick={() => setZoom((z) => Math.max(0.6, z - 0.25))}>کوچک</button>
             <button type="button" className="rounded bg-paper px-2 py-1" onClick={() => setFull(true)}>تمام‌صفحه</button>
-            <a className="rounded bg-paper px-2 py-1" href={shownUrl} download={shownName}>دانلود اصل</a>
+            <button type="button" className="rounded bg-paper px-2 py-1" onClick={() => download(shownUrl).then((b) => saveFile(b, shownName)).catch(reportSaveError)}>دانلود اصل</button>
           </div>
         </div>
         {doc.status === "loading" ? (

@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { reportSaveError, saveFile } from "@/lib/save-file";
 import { caseStatus, freshMarks, SLOT_LABEL, type CaseFile } from "@/lib/app/model";
 
 /** خروجی واقعی Excel (.xlsx) از لیست پرونده‌ها */
@@ -80,7 +81,9 @@ export function exportCasesXlsx(rows: CaseFile[], filename = "kimia-ceram-report
   summarySheet["!cols"] = [{ wch: 24 }, { wch: 12 }];
   XLSX.utils.book_append_sheet(book, summarySheet, "خلاصه");
 
-  XLSX.writeFile(book, filename);
+  const bytes = XLSX.write(book, { bookType: "xlsx", type: "array" });
+  const type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  saveFile(new Blob([bytes], { type }), filename).catch(reportSaveError);
 }
 
 /** خروجی CSV با BOM برای سازگاری با اکسل فارسی (اختیاری) */
@@ -119,9 +122,5 @@ export function exportCasesCsv(rows: CaseFile[], filename = "kimia-ceram-report.
   const blob = new Blob(["\ufeff" + [head.map(q).join(","), ...lines].join("\r\n")], {
     type: "text/csv;charset=utf-8",
   });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  saveFile(blob, filename).catch(reportSaveError);
 }
