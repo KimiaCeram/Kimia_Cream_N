@@ -57,7 +57,7 @@ async function handle(uid: string, b: any) {
       else await tablesDB().createRow(args);
       return {};
     }
-    case "approve": return wf.rpcApprove(b.caseId, b.method, b.dataUrl);
+    case "approve": return wf.rpcApprove(b.caseId, b.method, b.dataUrl, b.pos);
     case "reject": return wf.rpcReject(b.caseId, String(b.reason));
     case "return": return wf.rpcReturn(b.caseId, b.to, String(b.reason));
     case "stop": return wf.rpcStop(b.caseId, String(b.reason));

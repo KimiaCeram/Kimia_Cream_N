@@ -361,6 +361,7 @@ export async function rpcApprove(
   caseId: string,
   method: "stamp" | "sign",
   dataUrl?: string,
+  pos?: import("../../src/lib/app/placement").Pos,
 ): Promise<RpcResult> {
   try {
     const me = await getMyProfile();
@@ -386,6 +387,7 @@ export async function rpcApprove(
       at: now,
       method,
       dataUrl,
+      pos,
       stale: false,
     };
     const newMarks = (c.marks || []).filter((m) => !(m.slot === c.step && !m.stale)).concat(mark);

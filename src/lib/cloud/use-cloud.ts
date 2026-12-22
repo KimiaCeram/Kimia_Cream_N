@@ -351,10 +351,11 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
       caseId: string,
       method: "stamp" | "sign",
       dataUrl?: string,
+      pos?: import("../app/placement").Pos,
     ): Promise<{ error?: string }> => {
       if (!cloudEnabled) return { error: "اتصال ابری فعال نیست" };
       try {
-        const r = await rpcApprove(caseId, method, dataUrl);
+        const r = await rpcApprove(caseId, method, dataUrl, pos);
         applyRpc(r.case, r.notice);
         return {};
       } catch (e) {

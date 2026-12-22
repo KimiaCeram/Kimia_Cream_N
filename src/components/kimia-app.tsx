@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import type { MouseEvent } from "react";
+import { useDocPages } from "@/lib/app/use-doc-pages";
+import { detectPaper, FULL_PAGE, slotPos, toQuad, type Pos, type Pt, type Quad } from "@/lib/app/placement";
 import { Bell, FileText, LayoutDashboard, LogOut, Menu, Scale, Search, Settings, Upload, Users, X } from "lucide-react";
 import {
   approvalsComplete,
@@ -168,14 +171,14 @@ export function KimiaApp() {
     patch((d) => notify(note, id, { ...d, cases: d.cases.map((c) => (c.id === id ? fn(c) : c)) }));
   }
 
-  async function approve(id: string, method: "stamp" | "sign", dataUrl?: string) {
+  async function approve(id: string, method: "stamp" | "sign", dataUrl?: string, pos?: Pos) {
     const c = data.cases.find((x) => x.id === id);
     if (!c || !canAct(who.role, c)) return ping("این مرحله برای نقش شما نیست");
 
     // مسیر امن: منطق و کنترل دسترسی در سرور
     if (CLOUD) {
       setBusy(true);
-      const r = await cloud.secureApprove(id, method, dataUrl);
+      const r = await cloud.secureApprove(id, method, dataUrl, pos);
       setBusy(false);
       if (r.error) return ping(r.error, 4000);
       // اعلان توسط سرور ساخته و از طریق applyRpc اعمال شده
@@ -196,6 +199,7 @@ export function KimiaApp() {
       at: nowStamp(),
       method,
       dataUrl,
+      pos,
       stale: false,
     };
     updateCase(
@@ -407,7 +411,8 @@ export function KimiaApp() {
                 role={who.role}
                 actor={who.name}
                 title={who.title}
-                onApprove={(method, url) => approve(open.id, method, url)}
+                key={open.id}
+                onApprove={(method, url, pos) => approve(open.id, method, url, pos)}
                 onReject={() => reject(open.id)}
                 onBack={(to, reason) => sendBack(open.id, to, reason)}
                 onRefer={(to, reason) => refer(open.id, to, reason)}
@@ -627,7 +632,7 @@ function CaseView(props: {
   role: Role;
   actor: string;
   title: string;
-  onApprove: (method: "stamp" | "sign", dataUrl?: string) => void;
+  onApprove: (method: "stamp" | "sign", dataUrl?: string, pos?: Pos) => void;
   onReject: () => void;
   onBack: (to: Slot, reason: string) => void;
   onRefer: (to: Slot, reason: string) => void;
@@ -648,6 +653,66 @@ function CaseView(props: {
   const shown = vi >= 0 && olds[vi] ? olds[vi] : { name: c.originalName, url: c.originalUrl };
   const shownUrl = shown.url;
   const shownName = shown.name;
+  const doc = useDocPages(shownUrl, shownName);
+  const page = doc.pages[doc.pages.length - 1];
+  // PDF که به تصویر تبدیل نشد، مثل قبل نمایش داده می‌شود
+  const rawPdf = doc.status === "failed" && doc.pdf;
+  const [kind, setKind] = useState<"sign" | "stamp" | null>(null);
+  const [quad, setQuad] = useState<Quad>(FULL_PAGE);
+  const [size, setSize] = useState({ w: 1, h: 1 });
+  const [picks, setPicks] = useState<Pt[] | null>(null);
+  const target = doc.status !== "loading" && !rawPdf && vi < 0 && act ? slotPos(c.step as Slot, quad, size.w, size.h) : undefined;
+
+  function onImage(img: HTMLImageElement) {
+    const w = 400;
+    const h = Math.max(1, Math.round((w * img.naturalHeight) / img.naturalWidth));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(img, 0, 0, w, h);
+    setSize({ w: img.naturalWidth, h: img.naturalHeight });
+    try {
+      setQuad(detectPaper(ctx.getImageData(0, 0, w, h).data, w, h));
+    } catch {
+      setQuad(FULL_PAGE); // تصویر از دامنه‌ی دیگر خوانده نمی‌شود
+    }
+  }
+
+  function approveAs(method: "sign" | "stamp", url?: string) {
+    setKind(null);
+    props.onApprove(method, url, target);
+  }
+
+  function pickCorner(e: MouseEvent<HTMLDivElement>) {
+    if (!picks) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const next = [...picks, { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }];
+    if (next.length < 4) return setPicks(next);
+    setQuad(toQuad(next));
+    setPicks(null);
+  }
+
+  const marks = vi < 0 ? c.marks.filter((m) => !m.stale) : [];
+  const markBody = (m: Mark) =>
+    m.method === "sign" && m.dataUrl ? (
+      <img src={m.dataUrl} alt={`امضای ${m.user}`} className="h-full w-full object-contain mix-blend-multiply" />
+    ) : (
+      <div className="stamp">
+        تأیید شد
+        <b>{m.user}</b>
+        <span>{m.title}</span>
+        <span>{m.at}</span>
+      </div>
+    );
+  const boxStyle = (p: Pos) => ({
+    left: `${p.x * 100}%`,
+    top: `${p.y * 100}%`,
+    width: `${p.w * 100}%`,
+    height: `${p.h * 100}%`,
+    transform: `translate(-50%, -50%) rotate(${p.r}deg)`,
+    containerType: "size" as const,
+  });
   const canReplace = (props.role === "sales" || props.role === "admin") && !c.stopped && c.step !== "scale" && c.step !== "done";
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -664,27 +729,40 @@ function CaseView(props: {
             <a className="rounded bg-paper px-2 py-1" href={shownUrl} download={shownName}>دانلود اصل</a>
           </div>
         </div>
-        <div className="relative inline-block max-w-full overflow-auto bg-paper">
-          {shownUrl.startsWith("data:application/pdf") ? (
+        {doc.status === "loading" ? (
+          <p className="bg-paper p-6 text-center text-sm text-muted">در حال آماده‌سازی فایل…</p>
+        ) : rawPdf ? (
+          <div className="relative bg-paper">
             <iframe title="pdf" src={shownUrl} className="h-[70vh] w-full" />
-          ) : (
-            <img src={shownUrl} alt="تصویر اصلی حواله" style={{ width: `${zoom * 100}%`, maxWidth: "none" }} className="block" />
-          )}
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex flex-wrap justify-center gap-2">
-            {c.marks.filter((m) => !m.stale).map((m) =>
-              m.method === "sign" && m.dataUrl ? (
-                <img key={m.id} src={m.dataUrl} alt="" className="h-14 rounded bg-white/80" />
-              ) : (
-                <div key={m.id} className="stamp">
-                  تأیید شد
-                  <b>{m.user}</b>
-                  <span>{m.title}</span>
-                  <span>{m.at}</span>
-                </div>
-              ),
-            )}
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center gap-2">
+              {marks.map((m) => (
+                <div key={m.id} className="h-24 w-24" style={{ containerType: "size" }}>{markBody(m)}</div>
+              ))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="max-w-full overflow-auto bg-paper" dir="ltr">
+              {doc.pages.slice(0, -1).map((p, i) => (
+                <img key={i} src={p} alt={`صفحه ${i + 1}`} className="mb-2 block" style={{ width: `${zoom * 100}%`, maxWidth: "none" }} />
+              ))}
+              <div className={`relative ${picks ? "cursor-crosshair" : ""}`} style={{ width: `${zoom * 100}%` }} onClick={pickCorner}>
+                <img src={page} alt="تصویر اصلی حواله" className="block w-full" onLoad={(e) => onImage(e.currentTarget)} />
+                {marks.map((m) => (
+                  <div key={m.id} dir="rtl" className="pointer-events-none absolute" style={boxStyle(m.pos ?? slotPos(m.slot, quad, size.w, size.h))}>
+                    {markBody(m)}
+                  </div>
+                ))}
+                {target && <div className="no-print pointer-events-none absolute border-2 border-dashed border-clay" style={boxStyle(target)} />}
+              </div>
+            </div>
+            {act && vi < 0 && (
+              <button type="button" className="no-print mt-2 rounded bg-paper px-2 py-1 text-xs" onClick={() => setPicks(picks ? null : [])}>
+                {picks ? `روی گوشه‌های برگه بزنید (${picks.length} از ۴) — انصراف` : "کادر نقطه‌چین جابه‌جاست؟ تنظیم گوشه‌های برگه"}
+              </button>
+            )}
+          </>
+        )}
         <div className="no-print mt-2 flex flex-wrap items-center gap-2 text-xs">
           <span>نسخه‌ها:</span>
           {olds.map((v, i) => (
@@ -735,12 +813,23 @@ function CaseView(props: {
           {c.rejectReason && <p className="mt-2 text-bad">رد: {c.rejectReason}</p>}
           {act && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className="rounded-lg bg-ok px-3 py-2 text-xs text-card" onClick={() => props.onApprove("stamp")}>تأیید و مهر</button>
+              <button type="button" className="rounded-lg bg-ok px-3 py-2 text-xs text-card" onClick={() => setKind("stamp")}>تأیید</button>
               <button type="button" className="rounded-lg bg-bad-soft px-3 py-2 text-xs text-bad" onClick={props.onReject}>رد</button>
               <button type="button" className="rounded-lg bg-paper px-3 py-2 text-xs" onClick={props.onStop}>توقف</button>
             </div>
           )}
-          {act && <SignaturePad onSave={(url) => props.onApprove("sign", url)} />}
+          {act && kind && (
+            <fieldset className="mt-3 space-y-1 rounded-lg border border-line p-2">
+              <legend className="px-1 text-xs text-muted">نوع تأیید</legend>
+              <label className="flex items-center gap-2"><input type="radio" checked={kind === "sign"} onChange={() => setKind("sign")} />نوع ۱ — امضای دستی در جای خودش</label>
+              <label className="flex items-center gap-2"><input type="radio" checked={kind === "stamp"} onChange={() => setKind("stamp")} />نوع ۲ — مهر تأیید سیستم (پیش‌فرض)</label>
+              {kind === "sign" ? (
+                <SignaturePad onSave={(url) => approveAs("sign", url)} />
+              ) : (
+                <button type="button" className="rounded-lg bg-clay px-3 py-2 text-xs text-card" onClick={() => approveAs("stamp")}>ثبت مهر</button>
+              )}
+            </fieldset>
+          )}
         </section>
         {canReturn(props.role) && (
           <form
@@ -810,11 +899,16 @@ function CaseView(props: {
       </aside>
       {full && (
         <button type="button" className="fixed inset-0 z-40 grid place-items-center bg-black/80 p-4" onClick={() => setFull(false)}>
-          <img src={c.originalUrl} alt="" className="max-h-full max-w-full" />
+          <img src={page} alt="" className="max-h-full max-w-full" />
         </button>
       )}
     </div>
   );
+}
+
+/** امضای خالی ثبت نشود */
+function hasInk(c: HTMLCanvasElement) {
+  return c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0);
 }
 
 function SignaturePad({ onSave }: { onSave: (url: string) => void }) {
@@ -858,7 +952,7 @@ function SignaturePad({ onSave }: { onSave: (url: string) => void }) {
           const canvas = ref.current!;
           canvas.getContext("2d")!.clearRect(0, 0, canvas.width, canvas.height);
         }}>پاک کردن</button>
-        <button type="button" className="rounded bg-clay px-2 py-1 text-xs text-card" onClick={() => onSave(ref.current!.toDataURL("image/png"))}>ثبت امضا</button>
+        <button type="button" className="rounded bg-clay px-2 py-1 text-xs text-card" onClick={() => hasInk(ref.current!) && onSave(ref.current!.toDataURL("image/png"))}>ثبت امضا</button>
       </div>
     </div>
   );

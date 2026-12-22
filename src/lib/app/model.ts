@@ -30,6 +30,8 @@ export type Mark = {
   at: string;
   method: "sign" | "stamp";
   dataUrl?: string;
+  /** جای ثبت‌شده روی برگه */
+  pos?: import("./placement").Pos;
   stale: boolean;
 };
 

@@ -185,7 +185,7 @@ async function rpc(action: string, args: object): Promise<RpcResult> {
   return { case: (await localize([r.case]))[0], notice: r.notice };
 }
 
-export const rpcApprove = (caseId: string, method: "stamp" | "sign", dataUrl?: string) => rpc("approve", { caseId, method, dataUrl });
+export const rpcApprove = (caseId: string, method: "stamp" | "sign", dataUrl?: string, pos?: import("../app/placement").Pos) => rpc("approve", { caseId, method, dataUrl, pos });
 export const rpcReject = (caseId: string, reason: string) => rpc("reject", { caseId, reason });
 export const rpcReturn = (caseId: string, to: string, reason: string) => rpc("return", { caseId, to, reason });
 export const rpcStop = (caseId: string, reason: string) => rpc("stop", { caseId, reason });

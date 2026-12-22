@@ -54,15 +54,17 @@
 }
 
 .stamp {
-  width: 7.5rem;
+  height: 100%;
   aspect-ratio: 1;
-  border: 3px solid #9a3412;
+  margin: auto;
+  border: 2px solid #9a3412;
   color: #9a3412;
   border-radius: 999px;
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
   text-align: center;
-  font-size: 0.65rem;
+  font-size: 10cqh;
   line-height: 1.3;
   transform: rotate(-8deg);
   background: transparent;
