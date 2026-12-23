@@ -8,6 +8,7 @@ import {
   Query,
   cloudEnabled,
 } from "./client";
+import { FILE_EXTENSIONS } from "@/lib/app/files";
 
 const DB = () => APPWRITE.databaseId;
 const TBL = APPWRITE.tables;
@@ -71,6 +72,7 @@ function mapFiles(c: CaseFile, f: (s: string) => string): CaseFile {
     originalUrl: c.originalUrl ? f(c.originalUrl) : c.originalUrl,
     versions: c.versions?.map((v) => ({ ...v, url: f(v.url) })),
     attachments: c.attachments?.map((a) => ({ ...a, dataUrl: f(a.dataUrl) })),
+    marks: c.marks?.map((m) => (m.dataUrl ? { ...m, dataUrl: f(m.dataUrl) } : m)),
   };
 }
 
@@ -109,7 +111,8 @@ async function upload(dataUrl: string, caseId: string): Promise<string> {
   if (hit) return hit;
   const blob = await (await fetch(dataUrl)).blob();
   const fileId = ID.unique();
-  const file = new File([blob], `${caseId}-${fileId}`, {
+  const ext = FILE_EXTENSIONS[blob.type] ?? "bin";
+  const file = new File([blob], `${caseId}-${fileId}.${ext}`, {
     type: blob.type || "application/octet-stream",
   });
   await storage().createFile(BUCKET, fileId, file);

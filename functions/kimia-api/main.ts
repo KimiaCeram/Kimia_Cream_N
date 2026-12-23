@@ -1,79 +1,128 @@
-import { init, users, tablesDB, APPWRITE, Query } from "./client";
+import { init, users, tablesDB, storage, APPWRITE } from "./client";
 import * as wf from "./workflow";
 import { guardCase } from "./guard";
+import { assertStoredFile } from "./files";
 import { DEFAULT_POLICY } from "../../src/lib/app/model";
+import { ApiError, conflict, isConflictError, validatePolicy } from "./security";
 
 const db = APPWRITE.databaseId;
 const T = APPWRITE.tables;
 const read = (id: string) => [`read("user:${id}")`, `read("label:kimia")`];
-function need(ok: unknown, msg = "این عملیات برای نقش شما مجاز نیست.") {
-  if (!ok) throw new Error(msg);
+
+function forbid(ok: unknown, msg = "این عملیات برای نقش شما مجاز نیست.") {
+  if (!ok) throw new ApiError(403, msg, "FORBIDDEN");
 }
 
 async function profile(id: string) {
-  const r: any = await tablesDB().getRow({ databaseId: db, tableId: T.profiles, rowId: id });
-  need(r.active, "حساب شما فعال نیست.");
+  let r: any;
+  try {
+    r = await tablesDB().getRow({ databaseId: db, tableId: T.profiles, rowId: id });
+  } catch {
+    throw new ApiError(403, "حساب شما فعال نیست.", "INACTIVE");
+  }
+  if (!r.active) throw new ApiError(403, "حساب شما فعال نیست.", "INACTIVE");
   return wf.mapProfile(r);
+}
+
+function requireId(value: unknown, msg: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new ApiError(400, msg, "INVALID_REQUEST");
+  return value;
 }
 
 async function handle(uid: string, b: any) {
   if (b.action === "signup") {
+    if (typeof b.name !== "string" || !b.name.trim()) {
+      throw new ApiError(400, "نام را وارد کنید.", "INVALID_REQUEST");
+    }
     const u = await users().get({ userId: uid });
-    const first = (await tablesDB().listRows({ databaseId: db, tableId: T.profiles, queries: [Query.limit(1)] })).total === 0;
-    await wf.createProfileAfterSignup(uid, u.email.split("@")[0], String(b.name ?? ""), String(b.role));
+    const staff = await wf.createProfileAfterSignup(uid, u.email.split("@")[0], String(b.name ?? ""), String(b.role ?? ""));
     await tablesDB().updateRow({ databaseId: db, tableId: T.profiles, rowId: uid, permissions: read(uid) });
-    if (first) await users().updateLabels({ userId: uid, labels: ["kimia"] });
+    if (staff.role === "admin" && staff.active) await users().updateLabels({ userId: uid, labels: ["kimia"] });
     return {};
   }
   const me = await profile(uid);
   switch (b.action) {
     case "setActive": {
-      need(me.role === "admin" && b.id !== uid);
+      forbid(me.role === "admin" && b.id !== uid);
+      requireId(b.id, "شناسه کاربر نامعتبر است.");
       await wf.setActive(b.id, !!b.active);
       await users().updateLabels({ userId: b.id, labels: b.active ? ["kimia"] : [] });
       return {};
     }
     case "policy":
-      need(me.role === "admin" || me.role === "salesManager");
-      await wf.upsertPolicy(b.policy, uid);
+      forbid(me.role === "admin" || me.role === "salesManager");
+      await wf.upsertPolicy(validatePolicy(b.policy), uid);
       return {};
     case "notice": {
       const n = b.notice;
-      const old: any = await tablesDB().getRow({ databaseId: db, tableId: T.notices, rowId: n.id }).catch(() => null);
-      await wf.upsertNotices([old ? { ...JSON.parse(old.data), read: !!n.read } : n], uid);
+      if (!n || typeof n !== "object") throw new ApiError(400, "اعلان نامعتبر است.", "INVALID_NOTICE");
+      await wf.markNoticeRead(requireId(n.id, "شناسه اعلان نامعتبر است."), n.read, uid);
       return {};
     }
     case "saveCase": {
+      if (!b.case || typeof b.case !== "object") throw new ApiError(400, "پرونده نامعتبر است.", "INVALID_REQUEST");
+      requireId(b.case.id, "شناسه پرونده نامعتبر است.");
       const row: any = await tablesDB().getRow({ databaseId: db, tableId: T.cases, rowId: b.case.id }).catch((e) => {
         if (e.code === 404) return null;
         throw e;
       });
       const policy = (await wf.fetchPolicy()) ?? DEFAULT_POLICY;
-      const next = guardCase(me, row ? JSON.parse(row.data) : null, b.case, policy);
-      const data = { data: JSON.stringify(next), updated_by: uid, updated_at: new Date().toISOString() };
-      const args = { databaseId: db, tableId: T.cases, rowId: next.id, data };
-      // ساخت و ویرایش جدا هستند تا پرونده‌ی موجود هرگز بازنویسی نشود
-      if (row) await tablesDB().updateRow(args);
-      else await tablesDB().createRow(args);
+      const prev = row ? JSON.parse(row.data) : null;
+      const next = guardCase(me, prev, b.case, policy);
+      const added = next.attachments.slice(prev?.attachments.length ?? 0).map((a) => a.dataUrl);
+      for (const ref of prev ? added : [next.originalUrl, ...added]) await assertStoredFile(ref, storage().getFile);
+      if (row) {
+        await wf.saveCaseGuarded(prev, next, uid);
+      } else {
+        const data = {
+          data: JSON.stringify({ ...next, rev: 1 }),
+          updated_by: uid,
+          updated_at: new Date().toISOString(),
+        };
+        try {
+          await tablesDB().createRow({ databaseId: db, tableId: T.cases, rowId: next.id, data });
+        } catch (e) {
+          if (isConflictError(e)) throw conflict();
+          throw e;
+        }
+      }
       return {};
     }
-    case "approve": return wf.rpcApprove(b.caseId, b.method, b.dataUrl, b.pos);
-    case "reject": return wf.rpcReject(b.caseId, String(b.reason));
-    case "return": return wf.rpcReturn(b.caseId, b.to, String(b.reason));
-    case "stop": return wf.rpcStop(b.caseId, String(b.reason));
-    case "version": return wf.rpcNewVersion(b.caseId, String(b.name), String(b.url));
-    default: throw new Error("درخواست نامعتبر است.");
+    case "approve":
+      return wf.rpcApprove(requireId(b.caseId, "شناسه پرونده نامعتبر است."), b.method, b.dataUrl, b.pos);
+    case "reject":
+      return wf.rpcReject(requireId(b.caseId, "شناسه پرونده نامعتبر است."), String(b.reason ?? ""));
+    case "return":
+      return wf.rpcReturn(requireId(b.caseId, "شناسه پرونده نامعتبر است."), String(b.to ?? ""), String(b.reason ?? ""));
+    case "stop":
+      return wf.rpcStop(requireId(b.caseId, "شناسه پرونده نامعتبر است."), String(b.reason ?? ""));
+    case "version":
+      return wf.rpcNewVersion(requireId(b.caseId, "شناسه پرونده نامعتبر است."), String(b.name ?? ""), String(b.url ?? ""));
+    default:
+      throw new ApiError(400, "درخواست نامعتبر است.", "INVALID_REQUEST");
   }
 }
 
 export default async ({ req, res, error }: any) => {
   const uid = req.headers["x-appwrite-user-id"];
-  if (!uid) return res.json({ error: "UNAUTHORIZED" }, 401);
+  if (!uid) return res.json({ error: "وارد نشده‌اید.", code: "UNAUTHORIZED" }, 401);
   try {
     init(uid, req.headers["x-appwrite-key"]);
-    return res.json(await handle(uid, JSON.parse(req.bodyText || "{}")));
+    let body: any;
+    try {
+      body = JSON.parse(req.bodyText || "{}");
+    } catch {
+      throw new ApiError(400, "بدنه درخواست نامعتبر است.", "INVALID_JSON");
+    }
+    if (!body || typeof body !== "object" || typeof body.action !== "string") {
+      throw new ApiError(400, "درخواست نامعتبر است.", "INVALID_REQUEST");
+    }
+    return res.json(await handle(uid, body));
   } catch (e: any) {
-    error(String(e?.stack || e));
-    return res.json({ error: e?.message || "خطا" }, 400);
+    const status = e instanceof ApiError ? e.status : 500;
+    const code = e instanceof ApiError ? e.code : "ERROR";
+    const message = e instanceof ApiError ? e.message : "خطا در انجام عملیات.";
+    error(e instanceof ApiError ? `${code}: ${message}` : String(e?.stack || e));
+    return res.json({ error: message, code }, status);
   }
 };

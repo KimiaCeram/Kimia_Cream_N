@@ -8,6 +8,24 @@ import {
   Query,
   cloudEnabled,
 } from "./client";
+import {
+  ApiError,
+  BOOTSTRAP_ROW_ID,
+  applyNoticeRead,
+  assertCanReturn,
+  fail,
+  isConflictError,
+  isInitialAdmin,
+  marksAfterReturn,
+  withRevisionLock,
+  type LockStore,
+  validateImageDataUrl,
+  validateMethod,
+  validatePos,
+  type NoticeShape,
+} from "./security";
+import { assertStoredFile } from "./files";
+import { FILE_EXTENSIONS } from "../../src/lib/app/files";
 
 const DB = () => APPWRITE.databaseId;
 const TBL = APPWRITE.tables;
@@ -60,14 +78,54 @@ export async function setActive(id: string, active: boolean) {
 }
 
 /** ایجاد پروفایل پس از ثبت‌نام (معادل handle_new_user) */
+/**
+ * ادعای اتمی اولین مدیر: ساخت ردیف یکتا. شمارش پروفایل به‌تنهایی کافی نیست.
+ * اگر سامانه از قبل پروفایل داشته باشد، برندهٔ قفل مدیر نمی‌شود.
+ */
+async function claimInitialAdmin(userId: string): Promise<boolean> {
+  const payload = {
+    data: jsonColumn({ owner: userId, at: new Date().toISOString() }),
+    updated_by: userId,
+  };
+  try {
+    await tablesDB().createRow({
+      databaseId: DB(),
+      tableId: TBL.appSettings,
+      rowId: BOOTSTRAP_ROW_ID,
+      data: payload,
+    });
+  } catch (e) {
+    if (!isConflictError(e)) throw e;
+    try {
+      const row: any = await tablesDB().getRow({
+        databaseId: DB(),
+        tableId: TBL.appSettings,
+        rowId: BOOTSTRAP_ROW_ID,
+      });
+      const raw = row?.data;
+      const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+      const owner = parsed?.owner ?? parsed?.data?.owner;
+      if (owner !== userId && row?.updated_by !== userId) return false;
+    } catch {
+      return false;
+    }
+  }
+  const existing = await tablesDB().listRows({
+    databaseId: DB(),
+    tableId: TBL.profiles,
+    queries: [Query.limit(1)],
+  });
+  return isInitialAdmin(true, existing.total);
+}
+
 export async function createProfileAfterSignup(
   userId: string,
   username: string,
   name: string,
   requestedRole: string,
 ): Promise<Staff> {
-  const existing = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.profiles, queries: [Query.limit(1)] });
-  const isFirst = existing.total === 0;
+  const isFirst = await claimInitialAdmin(userId);
+  const existingCount = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.profiles, queries: [Query.limit(1)] });
 
   let role: Role = "sales";
   let title = "کارشناس فروش";
@@ -116,7 +174,7 @@ export async function createProfileAfterSignup(
     }
   }
 
-  const personnel = String(2000 + existing.total + 1);
+  const personnel = String(2000 + existingCount.total + 1);
   const doc = await tablesDB().createRow({ databaseId: DB(), tableId: TBL.profiles, rowId: userId, data: {
     username: username.trim().toLowerCase(),
     name: name.trim() || "کاربر",
@@ -137,6 +195,7 @@ function mapFiles(c: CaseFile, f: (s: string) => string): CaseFile {
     originalUrl: c.originalUrl ? f(c.originalUrl) : c.originalUrl,
     versions: c.versions?.map((v) => ({ ...v, url: f(v.url) })),
     attachments: c.attachments?.map((a) => ({ ...a, dataUrl: f(a.dataUrl) })),
+    marks: c.marks?.map((m) => (m.dataUrl ? { ...m, dataUrl: f(m.dataUrl) } : m)),
   };
 }
 
@@ -175,7 +234,8 @@ async function upload(dataUrl: string, caseId: string): Promise<string> {
   if (hit) return hit;
   const blob = await (await fetch(dataUrl)).blob();
   const fileId = ID.unique();
-  const file = new File([blob], `${caseId}-${fileId}`, {
+  const ext = FILE_EXTENSIONS[blob.type] ?? "bin";
+  const file = new File([blob], `${caseId}-${fileId}.${ext}`, {
     type: blob.type || "application/octet-stream",
   });
   await storage().createFile(BUCKET, fileId, file);
@@ -237,6 +297,31 @@ export async function upsertCases(cases: CaseFile[], uid: string) {
       await tablesDB().createRow({ databaseId: DB(), tableId: TBL.cases, rowId: c.id, data: payload });
     }
   }
+}
+
+/** فقط پرچم read یک اعلان موجود؛ ساخت اعلان از سمت کلاینت ممنوع است. */
+export async function markNoticeRead(id: string, read: unknown, uid: string): Promise<Notice> {
+  if (!id || typeof id !== "string") throw new ApiError(400, "شناسه اعلان نامعتبر است.", "INVALID_NOTICE");
+  let row: any;
+  try {
+    row = await tablesDB().getRow({ databaseId: DB(), tableId: TBL.notices, rowId: id });
+  } catch (e) {
+    const code = (e as { code?: number })?.code;
+    if (code === 404) throw new ApiError(404, "اعلان پیدا نشد.", "NOTICE_NOT_FOUND");
+    throw new ApiError(404, "اعلان پیدا نشد.", "NOTICE_NOT_FOUND");
+  }
+  const existing = parseJson<NoticeShape>(row.data);
+  if (!existing?.id || existing.id !== id) {
+    throw new ApiError(404, "اعلان پیدا نشد.", "NOTICE_NOT_FOUND");
+  }
+  const next = applyNoticeRead(existing, read);
+  await tablesDB().updateRow({
+    databaseId: DB(),
+    tableId: TBL.notices,
+    rowId: id,
+    data: { data: jsonColumn(next), updated_by: uid },
+  });
+  return next;
 }
 
 export async function upsertNotices(ns: Notice[], uid: string) {
@@ -308,26 +393,55 @@ async function getMyProfile(): Promise<Staff> {
   const me = await account().get();
   const doc = await tablesDB().getRow({ databaseId: DB(), tableId: TBL.profiles, rowId: me.$id });
   const p = mapProfile(doc as unknown as ProfileRow);
-  if (!p.active) throw new Error("UNAUTHORIZED");
+  if (!p.active) throw new ApiError(403, "حساب شما فعال نیست.", "INACTIVE");
   return p;
 }
 
 async function loadCase(caseId: string): Promise<CaseFile> {
-  const doc = await tablesDB().getRow({ databaseId: DB(), tableId: TBL.cases, rowId: caseId });
+  const doc = await tablesDB()
+    .getRow({ databaseId: DB(), tableId: TBL.cases, rowId: caseId })
+    .catch((e) => {
+      if (e?.code === 404) fail("CASE_NOT_FOUND");
+      throw e;
+    });
   const data = parseJson<CaseFile>(doc.data);
   return { ...data, id: data.id || doc.$id };
 }
 
-async function saveCase(c: CaseFile, uid: string): Promise<CaseFile> {
-  const stored = await toStored(c);
-  await tablesDB().updateRow({ databaseId: DB(), tableId: TBL.cases, rowId: c.id, data: {
-    data: jsonColumn(stored),
-    updated_by: uid,
-    updated_at: new Date().toISOString(),
-  } });
-  const [localized] = await localize([stored]);
-  return localized;
+function caseRev(c: CaseFile): number {
+  const n = (c as CaseFile & { rev?: number }).rev;
+  return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : 0;
 }
+
+/** قفل نسخه با ساخت ردیف یکتا. درخواست کهنه نمی‌تواند نسخهٔ جدیدتر را بازنویسی کند. */
+async function commitCase(base: CaseFile, next: CaseFile, uid: string): Promise<CaseFile> {
+  const rev = caseRev(base) + 1;
+  const at = { databaseId: DB(), tableId: TBL.appSettings };
+  const locks: LockStore = {
+    create: async (rowId) => {
+      await tablesDB().createRow({ ...at, rowId, data: { data: jsonColumn({ caseId: base.id, rev, uid }), updated_by: uid } });
+    },
+    createdAt: async (rowId) => Date.parse((await tablesDB().getRow({ ...at, rowId })).$createdAt),
+    remove: (rowId) => tablesDB().deleteRow({ ...at, rowId }),
+  };
+  return withRevisionLock(locks, base.id, rev, {
+    currentRev: async () => caseRev(await loadCase(base.id)),
+    prepare: () => toStored({ ...next, id: base.id, rev } as CaseFile & { rev: number }),
+    write: async (stored) => {
+      await tablesDB().updateRow({
+        databaseId: DB(),
+        tableId: TBL.cases,
+        rowId: base.id,
+        data: { data: jsonColumn(stored), updated_by: uid, updated_at: new Date().toISOString() },
+      });
+    },
+  });
+}
+
+export async function saveCaseGuarded(base: CaseFile, next: CaseFile, uid: string): Promise<CaseFile> {
+  return commitCase(base, next, uid);
+}
+
 
 async function insertNotice(text: string, caseId: string, uid: string): Promise<Notice> {
   const n: Notice = {
@@ -346,182 +460,149 @@ async function insertNotice(text: string, caseId: string, uid: string): Promise<
 
 export type RpcResult = { case: CaseFile; notice: Notice };
 
-function mapRpcError(msg: string): string {
-  if (msg.includes("UNAUTHORIZED")) return "نشست شما منقضی شده است. دوباره وارد شوید.";
-  if (msg.includes("FORBIDDEN_ROLE")) return "این عملیات برای نقش شما مجاز نیست.";
-  if (msg.includes("CASE_NOT_FOUND")) return "پرونده پیدا نشد.";
-  if (msg.includes("CASE_NOT_ACTIONABLE")) return "این پرونده در وضعیت فعلی قابل تغییر نیست.";
-  if (msg.includes("REASON_REQUIRED")) return "علت را وارد کنید.";
-  if (msg.includes("INVALID_METHOD") || msg.includes("INVALID_SLOT") || msg.includes("INVALID_STEP"))
-    return "درخواست نامعتبر است.";
-  return "خطای سرور: " + (msg || "عملیات انجام نشد");
-}
-
 export async function rpcApprove(
   caseId: string,
   method: "stamp" | "sign",
   dataUrl?: string,
   pos?: import("../../src/lib/app/placement").Pos,
 ): Promise<RpcResult> {
-  try {
-    const me = await getMyProfile();
-    const c = await loadCase(caseId);
+  const me = await getMyProfile();
+  const c = await loadCase(caseId);
 
-    if (c.rejected || c.stopped || c.step === "done" || c.step === "scale") {
-      throw new Error("CASE_NOT_ACTIONABLE");
-    }
-    if (!canActOnStep(me.role, c.step)) throw new Error("FORBIDDEN_ROLE");
-    if (method !== "stamp" && method !== "sign") throw new Error("INVALID_METHOD");
-
-    const path = approvalPath(!!c.needAccountant, !!c.needFinance);
-    const idx = path.indexOf(c.step);
-    if (idx < 0) throw new Error("INVALID_STEP");
-    const nextStep = idx < path.length - 1 ? path[idx + 1] : "scale";
-
-    const now = nowTehran();
-    const mark = {
-      id: "m" + Date.now(),
-      slot: c.step as Slot,
-      user: me.name,
-      title: me.title,
-      at: now,
-      method,
-      dataUrl,
-      pos,
-      stale: false,
-    };
-    const newMarks = (c.marks || []).filter((m) => !(m.slot === c.step && !m.stale)).concat(mark);
-    const hist = {
-      at: now,
-      actor: me.name,
-      action: method === "sign" ? "امضای دستی" : "تأیید و مهر",
-      note:
-        c.step === "sales"
-          ? "کارشناس فروش"
-          : c.step === "salesMgr"
-            ? "مدیر فروش"
-            : c.step === "accountant"
-              ? "حسابدار"
-              : c.step === "finance"
-                ? "مدیر مالی"
-                : c.step === "ceo"
-                  ? "مدیرعامل"
-                  : c.step,
-    };
-
-    const updated: CaseFile = {
-      ...c,
-      step: nextStep as any,
-      marks: newMarks,
-      history: [...(c.history || []), hist],
-      returned: false,
-    };
-
-    const saved = await saveCase(updated, me.id);
-    const notice = await insertNotice(
-      `پرونده توسط ${me.name} تأیید شد.`,
-      caseId,
-      me.id,
-    );
-    return { case: saved, notice };
-  } catch (e) {
-    throw new Error(mapRpcError(e instanceof Error ? e.message : String(e)));
+  if (c.rejected || c.stopped || c.step === "done" || c.step === "scale") {
+    fail("CASE_NOT_ACTIONABLE");
   }
+  if (!canActOnStep(me.role, c.step)) fail("FORBIDDEN_ROLE");
+  const safeMethod = validateMethod(method);
+  const safeUrl = validateImageDataUrl(dataUrl);
+  const safePos = validatePos(pos);
+
+  const path = approvalPath(!!c.needAccountant, !!c.needFinance);
+  const idx = path.indexOf(c.step);
+  if (idx < 0) fail("INVALID_STEP");
+  const nextStep = idx < path.length - 1 ? path[idx + 1] : "scale";
+
+  const now = nowTehran();
+  const mark = {
+    id: "m" + Date.now(),
+    slot: c.step as Slot,
+    user: me.name,
+    title: me.title,
+    at: now,
+    method: safeMethod,
+    dataUrl: safeUrl,
+    pos: safePos,
+    stale: false,
+  };
+  const newMarks = (c.marks || []).filter((m) => !(m.slot === c.step && !m.stale)).concat(mark);
+  const hist = {
+    at: now,
+    actor: me.name,
+    action: safeMethod === "sign" ? "امضای دستی" : "تأیید و مهر",
+    note:
+      c.step === "sales"
+        ? "کارشناس فروش"
+        : c.step === "salesMgr"
+          ? "مدیر فروش"
+          : c.step === "accountant"
+            ? "حسابدار"
+            : c.step === "finance"
+              ? "مدیر مالی"
+              : c.step === "ceo"
+                ? "مدیرعامل"
+                : c.step,
+  };
+
+  const updated: CaseFile = {
+    ...c,
+    step: nextStep as any,
+    marks: newMarks,
+    history: [...(c.history || []), hist],
+    returned: false,
+  };
+
+  const saved = await commitCase(c, updated, me.id);
+  const notice = await insertNotice(
+    `پرونده توسط ${me.name} تأیید شد.`,
+    caseId,
+    me.id,
+  );
+  return { case: saved, notice };
 }
 
 export async function rpcReject(caseId: string, reason: string): Promise<RpcResult> {
-  try {
-    const me = await getMyProfile();
-    if (reason.trim().length < 2) throw new Error("REASON_REQUIRED");
-    const c = await loadCase(caseId);
-    if (c.rejected || c.stopped || c.step === "done") throw new Error("CASE_NOT_ACTIONABLE");
-    if (!canActOnStep(me.role, c.step) && me.role !== "admin") throw new Error("FORBIDDEN_ROLE");
+  const me = await getMyProfile();
+  if (reason.trim().length < 2) fail("REASON_REQUIRED");
+  const c = await loadCase(caseId);
+  if (c.rejected || c.stopped || c.step === "done") fail("CASE_NOT_ACTIONABLE");
+  if (!canActOnStep(me.role, c.step) && me.role !== "admin") fail("FORBIDDEN_ROLE");
 
-    const now = nowTehran();
-    const hist = { at: now, actor: me.name, action: "رد", note: reason.trim() };
-    const updated: CaseFile = {
-      ...c,
-      rejected: true,
-      rejectReason: reason.trim(),
-      history: [...(c.history || []), hist],
-    };
-    const saved = await saveCase(updated, me.id);
-    const notice = await insertNotice(`پرونده رد شد: ${reason.trim()}`, caseId, me.id);
-    return { case: saved, notice };
-  } catch (e) {
-    throw new Error(mapRpcError(e instanceof Error ? e.message : String(e)));
-  }
+  const now = nowTehran();
+  const hist = { at: now, actor: me.name, action: "رد", note: reason.trim() };
+  const updated: CaseFile = {
+    ...c,
+    rejected: true,
+    rejectReason: reason.trim(),
+    history: [...(c.history || []), hist],
+  };
+  const saved = await commitCase(c, updated, me.id);
+  const notice = await insertNotice(`پرونده رد شد: ${reason.trim()}`, caseId, me.id);
+  return { case: saved, notice };
 }
 
 export async function rpcReturn(caseId: string, toSlot: string, reason: string): Promise<RpcResult> {
-  try {
-    const me = await getMyProfile();
-    if (reason.trim().length < 2) throw new Error("REASON_REQUIRED");
-    const c = await loadCase(caseId);
-    if (c.rejected || c.stopped || c.step === "done") throw new Error("CASE_NOT_ACTIONABLE");
-    if (!canActOnStep(me.role, c.step) && me.role !== "admin") throw new Error("FORBIDDEN_ROLE");
+  const me = await getMyProfile();
+  if (reason.trim().length < 2) fail("REASON_REQUIRED");
+  const c = await loadCase(caseId);
+  if (c.rejected || c.stopped || c.step === "done") fail("CASE_NOT_ACTIONABLE");
+  if (!canActOnStep(me.role, c.step) && me.role !== "admin") fail("FORBIDDEN_ROLE");
 
-    const validSlots = ["sales", "salesMgr", "accountant", "finance"];
-    if (!validSlots.includes(toSlot)) throw new Error("INVALID_SLOT");
+  const { path, toIdx } = assertCanReturn(c, toSlot);
 
-    const now = nowTehran();
-    const hist = {
-      at: now,
-      actor: me.name,
-      action: "برگشت برای اصلاح",
-      note: reason.trim(),
-    };
-    // invalidate previous marks for steps after toSlot
-    const path = approvalPath(!!c.needAccountant, !!c.needFinance);
-    const toIdx = path.indexOf(toSlot);
-    const newMarks = (c.marks || []).map((m) => {
-      const mIdx = path.indexOf(m.slot);
-      if (mIdx >= toIdx && !m.stale) return { ...m, stale: true };
-      return m;
-    });
+  const now = nowTehran();
+  const hist = {
+    at: now,
+    actor: me.name,
+    action: "برگشت برای اصلاح",
+    note: reason.trim(),
+  };
+  const newMarks = marksAfterReturn(c.marks || [], path, toIdx);
 
-    const updated: CaseFile = {
-      ...c,
-      step: toSlot as any,
-      returned: true,
-      marks: newMarks,
-      history: [...(c.history || []), hist],
-    };
-    const saved = await saveCase(updated, me.id);
-    const notice = await insertNotice(
-      `پرونده برای اصلاح به مرحله قبل برگشت.`,
-      caseId,
-      me.id,
-    );
-    return { case: saved, notice };
-  } catch (e) {
-    throw new Error(mapRpcError(e instanceof Error ? e.message : String(e)));
-  }
+  const updated: CaseFile = {
+    ...c,
+    step: toSlot as any,
+    returned: true,
+    marks: newMarks,
+    history: [...(c.history || []), hist],
+  };
+  const saved = await commitCase(c, updated, me.id);
+  const notice = await insertNotice(
+    `پرونده برای اصلاح به مرحله قبل برگشت.`,
+    caseId,
+    me.id,
+  );
+  return { case: saved, notice };
 }
 
 export async function rpcStop(caseId: string, reason: string): Promise<RpcResult> {
-  try {
-    const me = await getMyProfile();
-    if (reason.trim().length < 2) throw new Error("REASON_REQUIRED");
-    if (!["admin", "ceo", "salesManager", "finance"].includes(me.role)) {
-      throw new Error("FORBIDDEN_ROLE");
-    }
-    const c = await loadCase(caseId);
-    if (c.rejected || c.stopped || c.step === "done") throw new Error("CASE_NOT_ACTIONABLE");
-
-    const now = nowTehran();
-    const hist = { at: now, actor: me.name, action: "توقف", note: reason.trim() };
-    const updated: CaseFile = {
-      ...c,
-      stopped: true,
-      history: [...(c.history || []), hist],
-    };
-    const saved = await saveCase(updated, me.id);
-    const notice = await insertNotice("پرونده متوقف شد.", caseId, me.id);
-    return { case: saved, notice };
-  } catch (e) {
-    throw new Error(mapRpcError(e instanceof Error ? e.message : String(e)));
+  const me = await getMyProfile();
+  if (reason.trim().length < 2) fail("REASON_REQUIRED");
+  if (!["admin", "ceo", "salesManager", "finance"].includes(me.role)) {
+    fail("FORBIDDEN_ROLE");
   }
+  const c = await loadCase(caseId);
+  if (c.rejected || c.stopped || c.step === "done") fail("CASE_NOT_ACTIONABLE");
+
+  const now = nowTehran();
+  const hist = { at: now, actor: me.name, action: "توقف", note: reason.trim() };
+  const updated: CaseFile = {
+    ...c,
+    stopped: true,
+    history: [...(c.history || []), hist],
+  };
+  const saved = await commitCase(c, updated, me.id);
+  const notice = await insertNotice("پرونده متوقف شد.", caseId, me.id);
+  return { case: saved, notice };
 }
 
 export async function rpcNewVersion(
@@ -529,55 +610,53 @@ export async function rpcNewVersion(
   name: string,
   url: string,
 ): Promise<RpcResult> {
-  try {
-    const me = await getMyProfile();
-    if (!["admin", "sales", "salesManager"].includes(me.role)) throw new Error("FORBIDDEN_ROLE");
-    if (!name.trim() || !url.trim()) throw new Error("INVALID_METHOD");
+  const me = await getMyProfile();
+  if (!["admin", "sales", "salesManager"].includes(me.role)) fail("FORBIDDEN_ROLE");
+  if (!name.trim() || !url.trim()) fail("INVALID_REQUEST");
 
-    const c = await loadCase(caseId);
-    if (c.rejected || c.stopped || c.step === "done") throw new Error("CASE_NOT_ACTIONABLE");
+  const c = await loadCase(caseId);
+  if (c.rejected || c.stopped || c.step === "done") fail("CASE_NOT_ACTIONABLE");
 
-    let storedUrl = url;
-    if (url.startsWith("data:")) {
-      const path = await upload(url, caseId);
-      storedUrl = PFX + path;
-    } else if (signedToPath.has(url)) {
-      storedUrl = PFX + signedToPath.get(url)!;
-    }
-
-    const now = nowTehran();
-    const vers = [...(c.versions || [])];
-    if (c.originalName && c.originalUrl) {
-      vers.push({
-        name: c.originalName,
-        url: c.originalUrl,
-        at: now,
-        by: me.name,
-      });
-    }
-    const hist = {
-      at: now,
-      actor: me.name,
-      action: "نسخه جدید فایل",
-      note: `${name} — نسخه قبلی حفظ شد؛ تأییدهای قبلی باطل شد`,
-    };
-
-    const updated: CaseFile = {
-      ...c,
-      versions: vers,
-      originalName: name,
-      originalUrl: storedUrl,
-      step: "sales",
-      returned: true,
-      rejected: false,
-      marks: (c.marks || []).map((m) => ({ ...m, stale: true })),
-      history: [...(c.history || []), hist],
-    };
-
-    const saved = await saveCase(updated, me.id);
-    const notice = await insertNotice("نسخه جدید فایل بارگذاری شد.", caseId, me.id);
-    return { case: saved, notice };
-  } catch (e) {
-    throw new Error(mapRpcError(e instanceof Error ? e.message : String(e)));
+  let storedUrl = url;
+  if (url.startsWith("data:")) {
+    const path = await upload(url, caseId);
+    storedUrl = PFX + path;
+  } else if (signedToPath.has(url)) {
+    storedUrl = PFX + signedToPath.get(url)!;
   }
+
+  await assertStoredFile(storedUrl, storage().getFile);
+
+  const now = nowTehran();
+  const vers = [...(c.versions || [])];
+  if (c.originalName && c.originalUrl) {
+    vers.push({
+      name: c.originalName,
+      url: c.originalUrl,
+      at: now,
+      by: me.name,
+    });
+  }
+  const hist = {
+    at: now,
+    actor: me.name,
+    action: "نسخه جدید فایل",
+    note: `${name} — نسخه قبلی حفظ شد؛ تأییدهای قبلی باطل شد`,
+  };
+
+  const updated: CaseFile = {
+    ...c,
+    versions: vers,
+    originalName: name,
+    originalUrl: storedUrl,
+    step: "sales",
+    returned: true,
+    rejected: false,
+    marks: (c.marks || []).map((m) => ({ ...m, stale: true })),
+    history: [...(c.history || []), hist],
+  };
+
+  const saved = await commitCase(c, updated, me.id);
+  const notice = await insertNotice("نسخه جدید فایل بارگذاری شد.", caseId, me.id);
+  return { case: saved, notice };
 }

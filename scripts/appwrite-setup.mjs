@@ -50,7 +50,7 @@ for (const tableId of ["profiles", "6b295a5a001cb806678b", "6b295ae60020c4f95053
 const b = await storage.getBucket({ bucketId: "case-files" });
 await storage.updateBucket({
   bucketId: b.$id, name: b.name, permissions: ['create("label:kimia")', ...read], fileSecurity: false, enabled: b.enabled,
-  maximumFileSize: b.maximumFileSize, allowedFileExtensions: b.allowedFileExtensions, compression: b.compression,
+  maximumFileSize: 10_000_000, allowedFileExtensions: ["png", "jpg", "jpeg", "webp", "gif", "pdf"], compression: b.compression,
   encryption: b.encryption, antivirus: b.antivirus,
 });
 console.log("تمام شد. نقش کاربران بالا را بررسی کنید.");

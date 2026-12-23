@@ -20,7 +20,12 @@ export const account = () => ({ get: async () => ({ $id: caller }) });
 export const storage = () => {
   const s = new Storage(client);
   return {
+    getFile: (fileId: string) => s.getFile({ bucketId: APPWRITE.bucketId, fileId }),
     createFile: (bucketId: string, fileId: string, file: File) => s.createFile({ bucketId, fileId, file }),
-    getFileView: (_b: string, _f: string): string => { throw new Error("client only"); },
+    getFileView: (bucketId: string, fileId: string): string => {
+      const endpoint = (process.env.APPWRITE_FUNCTION_API_ENDPOINT || "").replace(/\/$/, "");
+      const project = process.env.APPWRITE_FUNCTION_PROJECT_ID || "";
+      return `${endpoint}/storage/buckets/${bucketId}/files/${fileId}/view?project=${project}`;
+    },
   };
 };

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { FILE_ACCEPT, fileProblem } from "@/lib/app/files";
 import type { MouseEvent } from "react";
 import { reportSaveError, saveFile } from "@/lib/save-file";
 import { download, useDocPages } from "@/lib/app/use-doc-pages";
@@ -601,12 +602,13 @@ function NewCase({
       <input
         required
         type="file"
-        accept="image/*,.pdf"
+        accept={FILE_ACCEPT}
         capture="environment"
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (!f) return;
-          if (f.size > 10_000_000) return window.alert("حجم فایل باید کمتر از ۱۰ مگابایت باشد.");
+          const problem = fileProblem(f.type, f.size);
+              if (problem) return window.alert(problem);
           const reader = new FileReader();
           reader.onload = () => setFile({ name: f.name, url: String(reader.result) });
           reader.readAsDataURL(f);
@@ -775,11 +777,13 @@ function CaseView(props: {
               بارگذاری نسخه جدید
               <input
                 type="file"
-                accept="image/*,application/pdf"
+                accept={FILE_ACCEPT}
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
+                  const problem = fileProblem(f.type, f.size);
+                  if (problem) return window.alert(problem);
                   const reader = new FileReader();
                   reader.onload = () => {
                     props.onNewVersion(f.name, String(reader.result));
@@ -885,12 +889,13 @@ function CaseView(props: {
           </form>
           <input
             type="file"
-            accept="image/*,.pdf"
+            accept={FILE_ACCEPT}
             className="mt-2 text-xs"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (!f) return;
-              if (f.size > 10_000_000) return window.alert("حجم فایل باید کمتر از ۱۰ مگابایت باشد.");
+              const problem = fileProblem(f.type, f.size);
+              if (problem) return window.alert(problem);
               const reader = new FileReader();
               reader.onload = () => props.onAttach({ name: f.name, dataUrl: String(reader.result) });
               reader.readAsDataURL(f);

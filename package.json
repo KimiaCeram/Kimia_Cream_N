@@ -19,7 +19,8 @@
     "build:android": "vite build --config vite.config.web.ts --mode android",
     "format": "prettier --write .",
     "appwrite:setup": "node scripts/appwrite-setup.mjs",
-    "build:function": "vite build --config vite.config.function.ts"
+    "build:function": "vite build --config vite.config.function.ts",
+    "test:function": "npx -y tsx@4 --test functions/kimia-api/*.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.0",
