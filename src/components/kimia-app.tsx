@@ -5,7 +5,7 @@ import type { MouseEvent } from "react";
 import { reportSaveError, saveFile } from "@/lib/save-file";
 import { download, useDocPages } from "@/lib/app/use-doc-pages";
 import { detectPaper, FULL_PAGE, slotPos, toQuad, type Pos, type Pt, type Quad } from "@/lib/app/placement";
-import { Bell, FileText, LayoutDashboard, LogOut, Menu, Scale, Search, Settings, Upload, Users, X } from "lucide-react";
+import { Bell, Eye, EyeOff, FileText, LayoutDashboard, LogOut, Menu, Scale, Search, Settings, Upload, Users, X } from "lucide-react";
 import {
   approvalsComplete,
   DEFAULT_POLICY,
@@ -61,6 +61,8 @@ export function KimiaApp() {
   const [menu, setMenu] = useState(false);
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [rememberUser, setRememberUser] = useState(false);
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [reg, setReg] = useState({ name: "", username: "", password: "", confirm: "", role: "sales" as Role });
   const [busy, setBusy] = useState(false);
@@ -89,7 +91,13 @@ export function KimiaApp() {
     const r = await cloud.login(username, password);
     setBusy(false);
     if (r.error) ping(r.error, 4000);
+    else if (rememberUser) window.localStorage.setItem("kimia-remembered-user", username);
+    else window.localStorage.removeItem("kimia-remembered-user");
   }
+  useEffect(() => {
+    const remembered = window.localStorage.getItem("kimia-remembered-user");
+    if (remembered) { setUser(remembered); setRememberUser(true); }
+  }, []);
   async function signup() {
     const err = validateSignup(reg);
     if (err) return ping(err);
@@ -113,49 +121,47 @@ export function KimiaApp() {
 
   if (!me) {
     return (
-      <div className="min-h-screen bg-night text-card">
-        <div className="mx-auto grid min-h-screen max-w-5xl items-center gap-8 px-4 py-8 md:grid-cols-2">
-          <div>
-            <p className="text-sm text-clay-soft">کیمیا سرام</p>
-            <h1 className="mt-2 text-3xl font-bold leading-tight">گردش دیجیتال حواله</h1>
-            <p className="mt-3 text-sm leading-7 text-line">
-              حواله در نرم‌افزار فروش کارخانه صادر شده است. اینجا فقط تصویر یا PDF همان حواله بارگذاری می‌شود و تأییدها دیجیتال می‌مانند. چاپ اجباری نیست.
-            </p>
-          </div>
-          <form
-            className="rounded-2xl bg-card p-6 text-ink"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (busy) return;
-              if (mode === "login") void login(user.trim(), pass);
-              else void signup();
-            }}
-          >
-            <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-paper p-1 text-sm">
-              <button type="button" onClick={() => setMode("login")} className={`rounded-md py-2 ${mode === "login" ? "bg-clay text-card" : ""}`}>ورود</button>
-              <button type="button" onClick={() => setMode("signup")} className={`rounded-md py-2 ${mode === "signup" ? "bg-clay text-card" : ""}`}>ثبت‌نام</button>
+      <div className="login-shell min-h-screen text-ink">
+        <div className="login-layout mx-auto grid min-h-screen max-w-6xl items-center gap-8 px-4 py-8 lg:grid-cols-[1.05fr_.95fr]">
+          <section className="login-brand relative overflow-hidden rounded-[2rem] p-8 md:p-12">
+            <div className="brand-mark mb-8" aria-hidden="true"><span /><span /><span /></div>
+            <p className="text-sm font-semibold tracking-wide text-emerald-800">KIMIA CERAM TILE</p>
+            <h1 className="mt-3 text-3xl font-extrabold leading-tight md:text-5xl">پنل هوشمند کیمیا سرام</h1>
+            <p className="mt-5 max-w-xl text-sm leading-8 text-slate-600 md:text-base">سامانه یکپارچه مدیریت پرونده‌های فروش، حواله‌ها، تأییدها، انبار و گردش اسناد سازمانی</p>
+            <div className="mt-10 grid grid-cols-3 gap-3 text-center text-xs text-slate-600">
+              <div className="rounded-xl border border-white/80 bg-white/70 p-3">گردش کار شفاف</div>
+              <div className="rounded-xl border border-white/80 bg-white/70 p-3">دسترسی امن</div>
+              <div className="rounded-xl border border-white/80 bg-white/70 p-3">اسناد یکپارچه</div>
             </div>
-            {mode === "login" ? (
-              <>
-                <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="نام کاربری" autoComplete="username" dir="ltr" className="mb-2 w-full rounded-lg border border-line px-3 py-2 text-right" />
-                <input type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="رمز عبور" autoComplete="current-password" dir="ltr" className="mb-3 w-full rounded-lg border border-line px-3 py-2 text-right" />
-              </>
-            ) : (
-              <>
-                <input value={reg.name} onChange={(e) => setReg({ ...reg, name: e.target.value })} placeholder="نام و نام خانوادگی" autoComplete="name" className="mb-2 w-full rounded-lg border border-line px-3 py-2" />
-                <input value={reg.username} onChange={(e) => setReg({ ...reg, username: e.target.value })} placeholder="نام کاربری (انگلیسی)" autoComplete="username" dir="ltr" className="mb-2 w-full rounded-lg border border-line px-3 py-2 text-right" />
-                <select value={reg.role} onChange={(e) => setReg({ ...reg, role: e.target.value as Role })} className="mb-2 w-full rounded-lg border border-line bg-white px-3 py-2">
-                  {SIGNUP_ROLES.map((r) => <option key={r.role} value={r.role}>{r.title}</option>)}
-                </select>
-                <input type="password" minLength={8} required value={reg.password} onChange={(e) => setReg({ ...reg, password: e.target.value })} placeholder="رمز عبور (حداقل ۸ کاراکتر)" autoComplete="new-password" dir="ltr" className="mb-2 w-full rounded-lg border border-line px-3 py-2 text-right" />
-                <input type="password" minLength={8} required value={reg.confirm} onChange={(e) => setReg({ ...reg, confirm: e.target.value })} placeholder="تکرار رمز عبور" autoComplete="new-password" dir="ltr" className="mb-3 w-full rounded-lg border border-line px-3 py-2 text-right" />
-              </>
-            )}
-            <button disabled={busy} className="w-full rounded-lg bg-clay py-2.5 text-card disabled:opacity-60" type="submit">{mode === "login" ? "ورود" : "ساخت حساب و ورود"}</button>
-            <p className="mt-3 text-center text-xs text-muted">{mode === "signup" ? "حساب جدید پس از تأیید مدیر سیستم فعال می‌شود." : "با همان نام کاربری و رمز، روی همه دستگاه‌ها وارد شوید."}</p>
+          </section>
+          <form className="login-card rounded-3xl border border-white/70 bg-white p-6 shadow-2xl md:p-9" onSubmit={(e) => { e.preventDefault(); if (busy) return; if (mode === "login") void login(user.trim(), pass); else void signup(); }}>
+            <div className="mb-7">
+              <p className="text-xs font-semibold tracking-widest text-emerald-700">KIMIA CERAM TILE</p>
+              <h2 className="mt-2 text-2xl font-bold">{mode === "login" ? "ورود به سامانه" : "درخواست ایجاد حساب"}</h2>
+              <p className="mt-2 text-sm text-muted">{mode === "login" ? "برای ادامه، اطلاعات حساب سازمانی خود را وارد کنید." : "اطلاعات خود را ثبت کنید تا پس از بررسی مدیر سیستم فعال شود."}</p>
+            </div>
+            <div className="mb-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1 text-sm">
+              <button type="button" onClick={() => setMode("login")} className={`rounded-lg py-2.5 ${mode === "login" ? "bg-white font-semibold text-emerald-800 shadow-sm" : "text-slate-500"}`}>ورود</button>
+              <button type="button" onClick={() => setMode("signup")} className={`rounded-lg py-2.5 ${mode === "signup" ? "bg-white font-semibold text-emerald-800 shadow-sm" : "text-slate-500"}`}>ثبت‌نام</button>
+            </div>
+            {mode === "login" ? <>
+              <label className="mb-1 block text-xs font-medium text-slate-600">نام کاربری</label>
+              <input required value={user} onChange={(e) => setUser(e.target.value)} placeholder="نام کاربری سازمانی" autoComplete="username" dir="ltr" className="mb-4 w-full rounded-xl border border-line bg-slate-50 px-4 py-3 text-left" />
+              <label className="mb-1 block text-xs font-medium text-slate-600">رمز عبور</label>
+              <div className="relative mb-3"><input required type={showPass ? "text" : "password"} value={pass} onChange={(e) => setPass(e.target.value)} placeholder="رمز عبور" autoComplete="current-password" dir="ltr" className="w-full rounded-xl border border-line bg-slate-50 px-4 py-3 pl-12 text-left"/><button type="button" className="absolute left-3 top-3 text-slate-500" onClick={() => setShowPass((v) => !v)} aria-label={showPass ? "مخفی کردن رمز" : "نمایش رمز"}>{showPass ? <EyeOff size={18}/> : <Eye size={18}/>}</button></div>
+              <label className="mb-5 flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={rememberUser} onChange={(e) => setRememberUser(e.target.checked)}/> مرا به خاطر بسپار (فقط نام کاربری)</label>
+            </> : <>
+              <input required value={reg.name} onChange={(e) => setReg({ ...reg, name: e.target.value })} placeholder="نام و نام خانوادگی" autoComplete="name" className="mb-3 w-full rounded-xl border border-line bg-slate-50 px-4 py-3" />
+              <input required value={reg.username} onChange={(e) => setReg({ ...reg, username: e.target.value })} placeholder="نام کاربری (انگلیسی)" autoComplete="username" dir="ltr" className="mb-3 w-full rounded-xl border border-line bg-slate-50 px-4 py-3 text-left" />
+              <select value={reg.role} onChange={(e) => setReg({ ...reg, role: e.target.value as Role })} className="mb-3 w-full rounded-xl border border-line bg-slate-50 px-4 py-3">{SIGNUP_ROLES.map((r) => <option key={r.role} value={r.role}>{r.title}</option>)}</select>
+              <input type="password" minLength={8} required value={reg.password} onChange={(e) => setReg({ ...reg, password: e.target.value })} placeholder="رمز عبور (حداقل ۸ کاراکتر)" autoComplete="new-password" dir="ltr" className="mb-3 w-full rounded-xl border border-line bg-slate-50 px-4 py-3 text-left" />
+              <input type="password" minLength={8} required value={reg.confirm} onChange={(e) => setReg({ ...reg, confirm: e.target.value })} placeholder="تکرار رمز عبور" autoComplete="new-password" dir="ltr" className="mb-4 w-full rounded-xl border border-line bg-slate-50 px-4 py-3 text-left" />
+            </>}
+            <button disabled={busy} className="w-full rounded-xl bg-emerald-800 py-3.5 font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-700 disabled:opacity-60" type="submit">{busy ? "در حال بررسی…" : mode === "login" ? "ورود امن به سامانه" : "ارسال درخواست ثبت‌نام"}</button>
+            <p className="mt-4 text-center text-xs leading-6 text-muted">{mode === "signup" ? "حساب جدید پس از تأیید مدیر سیستم فعال می‌شود." : "دسترسی شما بر اساس نقش سازمانی و مجوزهای تعریف‌شده کنترل می‌شود."}</p>
           </form>
         </div>
-        {toast && <div role="status" className="fixed inset-x-4 bottom-4 z-30 mx-auto max-w-md rounded-xl bg-card px-4 py-3 text-center text-sm text-ink shadow-lg">{toast}</div>}
+        {toast && <div role="status" className="fixed inset-x-4 bottom-4 z-30 mx-auto max-w-md rounded-xl bg-white px-4 py-3 text-center text-sm text-ink shadow-xl">{toast}</div>}
       </div>
     );
   }
@@ -163,7 +169,8 @@ export function KimiaApp() {
   const who = me;
   const nav = NAV.filter((n) => n.roles.includes(who.role));
   const open = data.cases.find((c) => c.id === openId) ?? null;
-  const visible = data.cases.filter((c) => `${c.id} ${c.note} ${c.originalName}`.includes(q.trim()));
+  const needle = q.trim().toLocaleLowerCase();
+  const visible = data.cases.filter((c) => !needle || `${c.id} ${c.note} ${c.originalName} ${c.createdBy} ${c.history.map((h) => `${h.actor} ${h.action} ${h.note}`).join(" ")}`.toLocaleLowerCase().includes(needle));
 
   function go(p: Page, id?: string) {
     if (id) setOpenId(id);
@@ -334,160 +341,43 @@ export function KimiaApp() {
 
   return (
     <div className="min-h-screen bg-paper text-ink">
-      <div className="flex min-h-screen">
-        <aside className={`no-print fixed inset-y-0 z-20 w-64 bg-night text-card transition-transform md:static md:translate-x-0 ${menu ? "translate-x-0" : "translate-x-full md:translate-x-0"}`}>
-          <div className="flex items-center justify-between border-b border-white/10 px-4 py-4">
-            <div>
-              <div className="font-bold">کیمیا سرام</div>
-              <div className="text-xs text-line">حواله دیجیتال</div>
-            </div>
+      <div className="app-shell flex min-h-screen">
+        <aside className={`app-sidebar no-print fixed inset-y-0 z-20 w-64 text-white transition-transform duration-200 md:sticky md:top-0 md:h-screen md:translate-x-0 ${menu ? "translate-x-0" : "translate-x-full md:translate-x-0"}`}>
+          <div className="sidebar-brand flex items-center justify-between border-b border-white/10 px-5 py-5">
+            <div className="flex items-center gap-3"><div className="brand-mark brand-mark-small" aria-hidden="true"><span /><span /><span /></div><div><div className="font-bold">کیمیا سرام</div><div className="text-[10px] tracking-widest text-emerald-100/70">KIMIA CERAM TILE</div></div></div>
             <button className="md:hidden" type="button" onClick={() => setMenu(false)} aria-label="بستن"><X size={18} /></button>
           </div>
-          <nav className="space-y-1 p-3">
-            {nav.map((item) => (
-              <button key={item.id} type="button" onClick={() => go(item.id)} className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm ${page === item.id ? "bg-clay text-card" : "hover:bg-white/10"}`}>
-                <Icon id={item.id} />
-                {item.label}
-              </button>
-            ))}
+          <div className="px-5 py-4"><div className="text-xs text-emerald-100/60">حساب کاربری</div><div className="mt-1 font-semibold">{who.name}</div><div className="text-xs text-emerald-100/70">{who.title}</div></div>
+          <nav className="space-y-1 px-3 pb-5">
+            <div className="px-3 pb-2 pt-1 text-[10px] font-semibold tracking-widest text-emerald-100/50">فضای کاری</div>
+            {nav.filter((n) => ["dash", "inbox", "new", "cases"].includes(n.id)).map((item) => <button key={item.id} type="button" onClick={() => go(item.id)} className={`sidebar-link flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm ${page === item.id ? "active" : ""}`}><Icon id={item.id} />{item.label}</button>)}
+            <div className="px-3 pb-2 pt-5 text-[10px] font-semibold tracking-widest text-emerald-100/50">عملیات و اسناد</div>
+            {nav.filter((n) => ["scale", "archive", "notices"].includes(n.id)).map((item) => <button key={item.id} type="button" onClick={() => go(item.id)} className={`sidebar-link flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm ${page === item.id ? "active" : ""}`}><Icon id={item.id} />{item.label}</button>)}
+            <div className="px-3 pb-2 pt-5 text-[10px] font-semibold tracking-widest text-emerald-100/50">مدیریت سامانه</div>
+            {nav.filter((n) => ["reports", "staff", "settings"].includes(n.id)).map((item) => <button key={item.id} type="button" onClick={() => go(item.id)} className={`sidebar-link flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm ${page === item.id ? "active" : ""}`}><Icon id={item.id} />{item.label}</button>)}
           </nav>
-          <div className="border-t border-white/10 p-4 text-sm">
-            <div>{who.name}</div>
-            <div className="text-xs text-line">{who.title}</div>
-            <button type="button" className="mt-3 flex items-center gap-1 text-xs" onClick={() => void cloud.logout()}>
-              <LogOut size={14} /> خروج
-            </button>
-          </div>
+          <div className="absolute inset-x-3 bottom-4 border-t border-white/10 pt-3"><button type="button" className="sidebar-link flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm" onClick={() => void cloud.logout()}><LogOut size={16}/> خروج امن از سامانه</button></div>
         </aside>
-        {menu && <button className="fixed inset-0 z-10 bg-black/40 md:hidden" aria-label="بستن" onClick={() => setMenu(false)} />}
+        {menu && <button className="fixed inset-0 z-10 bg-slate-950/50 backdrop-blur-sm md:hidden" aria-label="بستن" onClick={() => setMenu(false)} />}
         <div className="min-w-0 flex-1">
-          <header className="no-print sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-card px-4 py-3">
-            <button type="button" className="md:hidden" onClick={() => setMenu(true)} aria-label="منو"><Menu /></button>
-            <h1 className="font-semibold">{page === "file" ? "پرونده حواله" : nav.find((n) => n.id === page)?.label}</h1>
-            <div className="relative mr-auto w-full max-w-xs">
-              <Search className="pointer-events-none absolute top-2.5 right-2 text-muted" size={16} />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="شماره پرونده" className="w-full rounded-lg border border-line bg-paper py-2 pr-8 pl-3 text-sm" />
-            </div>
-            <button type="button" onClick={() => go("notices")} aria-label="اعلان‌ها" className="relative">
-              <Bell size={18} />
-              {data.notices.some((n) => !n.read) && <span className="absolute -top-1 -left-1 h-2 w-2 rounded-full bg-clay" />}
-            </button>
+          <header className="app-header no-print sticky top-0 z-10 flex items-center gap-3 border-b border-line px-4 py-3 md:px-7">
+            <button type="button" className="rounded-lg p-2 hover:bg-slate-100 md:hidden" onClick={() => setMenu(true)} aria-label="منو"><Menu /></button>
+            <div className="min-w-0"><div className="text-[10px] font-semibold tracking-widest text-emerald-700">KIMIA CERAM TILE</div><h1 className="truncate text-base font-bold md:text-lg">{page === "file" ? "جزئیات پرونده" : nav.find((n) => n.id === page)?.label}</h1></div>
+            <div className="relative mr-auto w-full max-w-md"><Search className="pointer-events-none absolute top-3 right-3 text-muted" size={16}/><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="جست‌وجو در شماره، توضیحات، نام فایل و سوابق…" className="w-full rounded-xl border border-line bg-slate-50 py-2.5 pr-10 pl-3 text-sm" /></div>
+            <button type="button" onClick={() => go("notices")} aria-label="اعلان‌ها" className="relative rounded-xl border border-line bg-white p-2.5 text-slate-700 shadow-sm"><Bell size={18}/>{data.notices.some((n) => !n.read) && <span className="absolute -top-1 -left-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white"/>}</button>
           </header>
-          <main className="page-in p-4 md:p-6">
-            {page === "dash" && <Dash cases={data.cases} role={who.role} onOpen={(id) => go("file", id)} />}
-            {page === "inbox" && (
-              <List
-                rows={data.cases.filter((c) => canAct(who.role, c) || (who.role === "weighbridge" && c.step === "scale" && !c.rejected && !c.stopped) || (who.role === "sales" && (c.rejected || c.returned)))}
-                onOpen={(id) => go("file", id)}
-              />
-            )}
-            {page === "new" && (
-              <NewCase
-                policy={data.policy}
-                canOverride={who.role === "admin" || who.role === "salesManager"}
-                onCreate={(item) => {
-                  const row: CaseFile = {
-                    ...item,
-                    id: "PR-1404-" + String(600 + data.cases.length),
-                    createdAt: nowStamp(),
-                    createdBy: who.name,
-                    step: "sales",
-                    rejected: false,
-                    rejectReason: "",
-                    returned: false,
-                    stopped: false,
-                    history: [{ at: nowStamp(), actor: who.name, action: "بارگذاری تصویر حواله", note: item.originalName }],
-                    marks: [],
-                    attachments: [],
-                    messages: [],
-                    exit: null,
-                  };
-                  patch((d) => notify("پرونده " + row.id + " ساخته شد.", row.id, { ...d, cases: [row, ...d.cases] }));
-                  ping("پرونده ساخته شد. مشخصات روی تصویر می‌ماند و دوباره پرسیده نشد.");
-                  go("file", row.id);
-                }}
-              />
-            )}
+          <main className="page-in mx-auto w-full max-w-[1600px] p-4 md:p-7">
+            {page === "dash" && <Dash cases={data.cases} role={who.role} currentUser={who.name} onOpen={(id) => go("file", id)} />}
+            {page === "inbox" && <List rows={data.cases.filter((c) => canAct(who.role, c) || (who.role === "weighbridge" && c.step === "scale" && !c.rejected && !c.stopped) || (who.role === "sales" && (c.rejected || c.returned)))} onOpen={(id) => go("file", id)} />}
+            {page === "new" && <NewCase policy={data.policy} canOverride={who.role === "admin" || who.role === "salesManager"} onCreate={(item) => { const row: CaseFile = { ...item, id: "PR-1404-" + String(600 + data.cases.length), createdAt: nowStamp(), createdBy: who.name, step: "sales", rejected: false, rejectReason: "", returned: false, stopped: false, history: [{ at: nowStamp(), actor: who.name, action: "بارگذاری تصویر حواله", note: item.originalName }], marks: [], attachments: [], messages: [], exit: null }; patch((d) => notify("پرونده " + row.id + " ساخته شد.", row.id, { ...d, cases: [row, ...d.cases] })); ping("پرونده ساخته شد."); go("file", row.id); }} />}
             {page === "cases" && <List rows={visible} onOpen={(id) => go("file", id)} />}
-            {page === "file" && open && (
-              <CaseView
-                c={open}
-                role={who.role}
-                actor={who.name}
-                title={who.title}
-                key={open.id}
-                onApprove={(method, url, pos) => approve(open.id, method, url, pos)}
-                onReject={() => reject(open.id)}
-                onBack={(to, reason) => sendBack(open.id, to, reason)}
-                onRefer={(to, reason) => refer(open.id, to, reason)}
-                onStop={() => stop(open.id)}
-                onMessage={(text) =>
-                  updateCase(open.id, (c) => ({ ...c, messages: [...c.messages, { id: "m" + Date.now(), who: who.name, at: nowStamp(), text }] }), "پیام جدید در پرونده")
-                }
-                onNewVersion={(name, url) => newVersion(open.id, name, url)}
-                onAttach={(file) => updateCase(open.id, (c) => ({ ...c, attachments: [...c.attachments, file] }), "پیوست اضافه شد")}
-              />
-            )}
-            {page === "scale" && (
-              <ScaleBoard
-                rows={data.cases.filter((c) => c.step === "scale" || c.step === "done")}
-                can={who.role === "admin" || who.role === "weighbridge"}
-                onSave={(id, exit) => {
-                  const c = data.cases.find((x) => x.id === id);
-                  if (!c || c.step !== "scale" || c.rejected || c.stopped || c.returned || !approvalsComplete(c)) {
-                    return ping("خروج مجاز نیست؛ تأییدهای الزامی کامل نیست.");
-                  }
-                  updateCase(
-                    id,
-                    (row) => ({
-                      ...row,
-                      step: "done",
-                      exit: { ...exit, operator: who.name },
-                      history: [...row.history, { at: nowStamp(), actor: who.name, action: "تأیید خروج", note: String(exit.gross - exit.tare) }],
-                    }),
-                    "خروج تکمیل شد و در بایگانی ماند.",
-                  );
-                  ping("خروج ثبت شد");
-                }}
-              />
-            )}
-            {page === "archive" && (
-              <List rows={data.cases.filter((c) => (c.step === "scale" || c.step === "done") && (!q || c.id.includes(q)))} onOpen={(id) => go("file", id)} />
-            )}
-            {page === "notices" && (
-              <section className="rounded-2xl border border-line bg-card">
-                {data.notices.map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    className="block w-full border-b border-line px-4 py-3 text-right"
-                    onClick={() => {
-                      patch((d) => ({ ...d, notices: d.notices.map((x) => (x.id === n.id ? { ...x, read: true } : x)) }));
-                      if (n.caseId) go("file", n.caseId);
-                    }}
-                  >
-                    <div className={n.read ? "text-muted" : "font-medium"}>{n.text}</div>
-                    <div className="text-xs text-muted">{n.at}</div>
-                  </button>
-                ))}
-              </section>
-            )}
+            {page === "file" && open && <CaseView c={open} role={who.role} actor={who.name} title={who.title} key={open.id} onApprove={(method, url, pos) => approve(open.id, method, url, pos)} onReject={() => reject(open.id)} onBack={(to, reason) => sendBack(open.id, to, reason)} onRefer={(to, reason) => refer(open.id, to, reason)} onStop={() => stop(open.id)} onMessage={(text) => updateCase(open.id, (c) => ({ ...c, messages: [...c.messages, { id: "m" + Date.now(), who: who.name, at: nowStamp(), text }] }), "پیام جدید در پرونده")} onNewVersion={(name, url) => newVersion(open.id, name, url)} onAttach={(file) => updateCase(open.id, (c) => ({ ...c, attachments: [...c.attachments, file] }), "پیوست اضافه شد")} />}
+            {page === "scale" && <ScaleBoard rows={data.cases.filter((c) => c.step === "scale" || c.step === "done")} can={who.role === "admin" || who.role === "weighbridge"} onSave={(id, exit) => { const c = data.cases.find((x) => x.id === id); if (!c || c.step !== "scale" || c.rejected || c.stopped || c.returned || !approvalsComplete(c)) return ping("خروج مجاز نیست؛ تأییدهای الزامی کامل نیست."); updateCase(id, (row) => ({ ...row, step: "done", exit: { ...exit, operator: who.name }, history: [...row.history, { at: nowStamp(), actor: who.name, action: "تأیید خروج", note: String(exit.gross - exit.tare) }] }), "خروج تکمیل شد و در بایگانی ماند."); ping("خروج ثبت شد"); }} />}
+            {page === "archive" && <List rows={data.cases.filter((c) => (c.step === "scale" || c.step === "done") && (!q || c.id.includes(q)))} onOpen={(id) => go("file", id)} />}
+            {page === "notices" && <section className="overflow-hidden rounded-2xl border border-line bg-card">{data.notices.map((n) => <button key={n.id} type="button" className="block w-full border-b border-line px-4 py-4 text-right transition hover:bg-slate-50" onClick={() => { patch((d) => ({ ...d, notices: d.notices.map((x) => (x.id === n.id ? { ...x, read: true } : x)) })); if (n.caseId) go("file", n.caseId); }}><div className={n.read ? "text-muted" : "font-semibold"}>{n.text}</div><div className="mt-1 text-xs text-muted">{n.at}</div></button>)}</section>}
             {page === "reports" && <Reports cases={visible} />}
-            {page === "staff" && (
-              <StaffTable
-                staff={data.staff}
-                onToggle={(id) => patch((d) => ({ ...d, staff: d.staff.map((s) => (s.id === id ? { ...s, active: !s.active } : s)) }))}
-              />
-            )}
-            {page === "settings" && (
-              <PolicyEditor
-                policy={data.policy}
-                onChange={(policy) => {
-                  patch((d) => ({ ...d, policy }));
-                  ping("سیاست پیش‌فرض ذخیره شد. پرونده‌های قبلی عوض نشدند.");
-                }}
-              />
-            )}
+            {page === "staff" && <StaffTable staff={data.staff} onToggle={(id) => patch((d) => ({ ...d, staff: d.staff.map((s) => (s.id === id ? { ...s, active: !s.active } : s)) }))} />}
+            {page === "settings" && <PolicyEditor policy={data.policy} onChange={(policy) => { patch((d) => ({ ...d, policy })); ping("سیاست پیش‌فرض ذخیره شد. پرونده‌های قبلی عوض نشدند."); }} />}
           </main>
         </div>
       </div>
@@ -508,30 +398,24 @@ function Icon({ id }: { id: Page }) {
   return <LayoutDashboard {...common} />;
 }
 
-function Dash({ cases, role, onOpen }: { cases: CaseFile[]; role: Role; onOpen: (id: string) => void }) {
+function Dash({ cases, role, currentUser, onOpen }: { cases: CaseFile[]; role: Role; currentUser: string; onOpen: (id: string) => void }) {
+  const actionable = cases.filter((c) => canAct(role, c));
   const waiting = cases.filter((c) => !c.rejected && !c.stopped && c.step !== "done" && c.step !== "scale").length;
-  const cards = [
-    ["کل پرونده‌ها", String(cases.length)],
-    ["در انتظار تأیید", String(waiting)],
-    ["برگشتی", String(cases.filter((c) => c.returned).length)],
-    ["آماده باسکول", String(cases.filter((c) => c.step === "scale").length)],
-    ["خروج تکمیل", String(cases.filter((c) => c.step === "done").length)],
-    ["رد شده", String(cases.filter((c) => c.rejected).length)],
-  ];
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted">نمای {role === "weighbridge" ? "باسکول" : role === "archive" ? "بایگانی" : "مدیریتی"}</p>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {cards.map(([l, v]) => (
-          <div key={l} className="rounded-2xl border border-line bg-card p-4">
-            <div className="text-sm text-muted">{l}</div>
-            <div className="text-2xl font-bold">{v}</div>
-          </div>
-        ))}
-      </div>
-      <List rows={cases.slice(0, 5)} onOpen={onOpen} />
+  const cards = role === "weighbridge" ? [["آماده توزین", String(cases.filter((c) => c.step === "scale").length)], ["خروج تکمیل‌شده", String(cases.filter((c) => c.step === "done").length)]]
+    : role === "archive" ? [["در انتظار بایگانی", String(cases.filter((c) => c.step === "scale").length)], ["بایگانی‌شده", String(cases.filter((c) => c.step === "done").length)]]
+    : role === "sales" ? [["پرونده‌های من", String(cases.filter((c) => c.createdBy === currentUser).length)], ["نیازمند اقدام من", String(actionable.length)], ["برگشتی برای اصلاح", String(cases.filter((c) => c.returned && !c.rejected).length)]]
+    : role === "accountant" || role === "finance" || role === "ceo" ? [["در انتظار بررسی من", String(actionable.length)], ["کل پرونده‌های در جریان", String(waiting)], ["تکمیل‌شده", String(cases.filter((c) => c.step === "done").length)]]
+    : [["کل پرونده‌ها", String(cases.length)], ["در انتظار تأیید", String(waiting)], ["برگشتی", String(cases.filter((c) => c.returned).length)], ["آماده باسکول", String(cases.filter((c) => c.step === "scale").length)], ["خروج تکمیل", String(cases.filter((c) => c.step === "done").length)], ["رد شده", String(cases.filter((c) => c.rejected).length)]];
+  const title = role === "sales" ? "میز کار کارشناس فروش" : role === "salesManager" ? "میز کار مدیر فروش" : role === "accountant" ? "میز کار حسابداری فروش" : role === "finance" ? "میز کار امور مالی" : role === "ceo" ? "نمای مدیریتی مدیرعامل" : role === "weighbridge" ? "میز کار باسکول" : role === "archive" ? "میز کار بایگانی" : "مرکز کنترل مدیریت سیستم";
+  const pending = role === "weighbridge" ? cases.filter((c) => c.step === "scale") : role === "archive" ? cases.filter((c) => c.step === "scale" || c.step === "done") : actionable.length ? actionable : cases.filter((c) => !c.rejected && !c.stopped && c.step !== "done");
+  return <div className="space-y-6">
+    <section className="dashboard-hero rounded-2xl p-5 md:p-7"><div className="max-w-2xl"><div className="text-xs font-semibold tracking-widest text-emerald-700">KIMIA CERAM TILE · WORKSPACE</div><h2 className="mt-2 text-2xl font-bold md:text-3xl">{title}</h2><p className="mt-2 text-sm leading-7 text-slate-600">خلاصه وضعیت کارها و پرونده‌هایی که در این مرحله به رسیدگی نیاز دارند.</p></div></section>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{cards.map(([label, value], i) => <div key={label} className={`metric-card metric-${i % 4} rounded-2xl border border-line bg-white p-4`}><div className="text-sm text-muted">{label}</div><div className="mt-2 text-3xl font-bold tracking-tight">{value}</div></div>)}</div>
+    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(280px,.65fr)]">
+      <section className="overflow-hidden rounded-2xl border border-line bg-white"><div className="flex items-center justify-between border-b border-line px-5 py-4"><div><h3 className="font-bold">{role === "weighbridge" ? "پرونده‌های آماده توزین" : role === "archive" ? "پرونده‌های آماده بایگانی" : "کارهای نیازمند رسیدگی"}</h3><p className="mt-1 text-xs text-muted">اولویت با مواردی است که در مرحله کاری شما قرار دارند.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{pending.length} مورد</span></div>{pending.length ? <List rows={pending.slice(0, 7)} onOpen={onOpen}/> : <div className="p-8 text-center text-sm text-muted">در حال حاضر کاری برای رسیدگی وجود ندارد.</div>}</section>
+      <section className="rounded-2xl border border-line bg-white p-5"><h3 className="font-bold">نمای کلی گردش پرونده</h3><div className="mt-5 space-y-4">{[["در انتظار تأیید", waiting], ["برگشتی برای اصلاح", cases.filter((c) => c.returned && !c.rejected).length], ["آماده باسکول", cases.filter((c) => c.step === "scale").length], ["خروج تکمیل‌شده", cases.filter((c) => c.step === "done").length]].map(([label, value]) => <div key={String(label)}><div className="mb-1 flex justify-between text-sm"><span>{label}</span><b>{value}</b></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-700" style={{ width: `${cases.length ? Math.min(100, Number(value) / cases.length * 100) : 0}%` }}/></div></div>)}</div><p className="mt-5 border-t border-line pt-4 text-xs leading-6 text-muted">اطلاعات این بخش از پرونده‌های ثبت‌شده در سامانه محاسبه می‌شود.</p></section>
     </div>
-  );
+  </div>;
 }
 
 function List({ rows, onOpen }: { rows: CaseFile[]; onOpen: (id: string) => void }) {
