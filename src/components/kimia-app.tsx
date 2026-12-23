@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { FILE_ACCEPT, fileProblem } from "@/lib/app/files";
+import { exportInvoice } from "@/lib/app/export-invoice";
 import type { MouseEvent } from "react";
 import { reportSaveError, saveFile } from "@/lib/save-file";
 import { download, useDocPages } from "@/lib/app/use-doc-pages";
@@ -154,6 +155,7 @@ export function KimiaApp() {
             <p className="mt-3 text-center text-xs text-muted">{mode === "signup" ? "حساب جدید پس از تأیید مدیر سیستم فعال می‌شود." : "با همان نام کاربری و رمز، روی همه دستگاه‌ها وارد شوید."}</p>
           </form>
         </div>
+        {toast && <div role="status" className="fixed inset-x-4 bottom-4 z-30 mx-auto max-w-md rounded-xl bg-card px-4 py-3 text-center text-sm text-ink shadow-lg">{toast}</div>}
       </div>
     );
   }
@@ -682,6 +684,13 @@ function CaseView(props: {
     }
   }
 
+  const signed = vi < 0 && !c.rejected && !c.stopped && (c.step === "scale" || c.step === "done") && approvalsComplete(c);
+  function saveSigned(format: "pdf" | "png") {
+    exportInvoice(doc.pages, marks, quad, format)
+      .then((b) => saveFile(b, `${c.id}-signed.${format}`))
+      .catch(reportSaveError);
+  }
+
   function approveAs(method: "sign" | "stamp", url?: string) {
     setKind(null);
     props.onApprove(method, url, target);
@@ -699,7 +708,10 @@ function CaseView(props: {
   const marks = vi < 0 ? c.marks.filter((m) => !m.stale) : [];
   const markBody = (m: Mark) =>
     m.method === "sign" && m.dataUrl ? (
-      <img src={m.dataUrl} alt={`امضای ${m.user}`} className="h-full w-full object-contain mix-blend-multiply" />
+      <div className="flex h-full w-full flex-col items-center">
+        <img src={m.dataUrl} alt={`امضای ${m.user}`} className="min-h-0 w-full flex-1 object-contain mix-blend-multiply" />
+        <span className="whitespace-nowrap font-semibold" style={{ fontSize: "min(15cqh, 9cqw)", color: "#10246b" }}>{m.at}</span>
+      </div>
     ) : (
       <div className="stamp">
         تأیید شد
@@ -725,11 +737,14 @@ function CaseView(props: {
             <h2 className="text-lg font-bold">{c.id}</h2>
             <p className="text-xs text-muted">{c.route === "export" ? "صادراتی" : "عادی"} — {caseStatus(c)} — {shownName}{vi >= 0 ? " (نسخه قدیمی)" : ""}</p>
           </div>
-          <div className="no-print flex gap-2 text-xs">
+          <div className="no-print flex flex-wrap gap-2 text-xs">
             <button type="button" className="rounded bg-paper px-2 py-1" onClick={() => setZoom((z) => Math.min(2, z + 0.25))}>بزرگ</button>
             <button type="button" className="rounded bg-paper px-2 py-1" onClick={() => setZoom((z) => Math.max(0.6, z - 0.25))}>کوچک</button>
             <button type="button" className="rounded bg-paper px-2 py-1" onClick={() => setFull(true)}>تمام‌صفحه</button>
             <button type="button" className="rounded bg-paper px-2 py-1" onClick={() => download(shownUrl).then((b) => saveFile(b, shownName)).catch(reportSaveError)}>دانلود اصل</button>
+            {signed && doc.status === "ready" && !rawPdf && (["pdf", "png"] as const).map((f) => (
+              <button key={f} type="button" className="rounded bg-clay px-2 py-1 text-card" onClick={() => saveSigned(f)}>{f === "pdf" ? "دانلود امضاشده (PDF)" : "دانلود امضاشده (PNG)"}</button>
+            ))}
           </div>
         </div>
         {doc.status === "loading" ? (

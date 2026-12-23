@@ -281,12 +281,21 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
     async (i: SignupInput): Promise<Result> => {
       try {
         const email = emailOf(i.username);
-        const user = await account().create(
-          ID.unique(),
-          email,
-          i.password,
-          i.name.trim() || i.username.trim(),
-        );
+        let user: { $id: string };
+        try {
+          user = await account().create(ID.unique(), email, i.password, i.name.trim() || i.username.trim());
+        } catch (e: any) {
+          if (e?.code !== 409) throw e;
+          // حسابی که ثبت‌نامش نیمه‌کاره مانده: با همان رمز ادامه می‌دهیم
+          await account().createEmailPasswordSession(email, i.password).catch(() => {
+            throw e;
+          });
+          user = await account().get();
+          if ((await fetchProfiles()).some((s) => s.id === user.$id)) {
+            await account().deleteSession("current");
+            throw e;
+          }
+        }
         // session after create
         try {
           await account().createEmailPasswordSession(email, i.password);
@@ -309,6 +318,10 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
         return {};
       } catch (e: any) {
         const msg = e?.message || "";
+        await account().deleteSession("current").catch(() => {});
+        if (/function.*not.*found/i.test(msg)) {
+          return { error: "ثبت‌نام کامل نشد: تابع سرور kimia-api منتشر نشده است. مدیر سیستم باید appwrite:setup را اجرا کند." };
+        }
         if (/already|exists|registered|unique/i.test(msg)) {
           return { error: "این نام کاربری قبلاً ثبت شده است." };
         }
