@@ -48,3 +48,35 @@ test("a new case starts unsigned, waiting for the sales expert", () => {
   assert.equal(created.step, "sales");
   assert.deepEqual(created.marks, []);
 });
+
+
+test("sales expert can create a voucher case and it waits for their first approval", () => {
+  const draft = {
+    id: "sales-upload-1",
+    route: "normal",
+    originalName: "voucher.jpg",
+    originalUrl: "storage://voucher.jpg",
+    needAccountant: false,
+    needFinance: false,
+    policyNote: "",
+    note: "",
+    marks: [{ slot: "sales", stale: false }],
+    attachments: [],
+    messages: [],
+    history: [],
+  } as unknown as CaseFile;
+
+  const created = guardCase(staff("sales"), null, draft, DEFAULT_POLICY);
+  assert.equal(created.createdBy, "کاربر");
+  assert.equal(created.step, "sales");
+  assert.deepEqual(created.marks, []);
+  assert.equal(created.history[0].actor, "کاربر");
+});
+
+test("roles outside sales upload permissions cannot create a voucher case", () => {
+  const draft = { ...ready, route: "normal", originalName: "voucher.jpg", originalUrl: "storage://voucher.jpg" } as unknown as CaseFile;
+  assert.throws(
+    () => guardCase(staff("finance"), null, draft, DEFAULT_POLICY),
+    (e) => e instanceof ApiError && e.status === 403,
+  );
+});
