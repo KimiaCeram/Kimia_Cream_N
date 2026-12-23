@@ -41,3 +41,10 @@ test("malformed policy is rejected and extra fields dropped", () => {
   assert.throws(() => validatePolicy({ normal: {} }), ApiError);
   assert.deepEqual(validatePolicy({ ...DEFAULT_POLICY, extra: 1 }), DEFAULT_POLICY);
 });
+
+test("a new case starts unsigned, waiting for the sales expert", () => {
+  const draft = { ...ready, marks: [{ slot: "sales" }], route: "normal" } as unknown as CaseFile;
+  const created = guardCase(staff("sales"), null, draft, DEFAULT_POLICY);
+  assert.equal(created.step, "sales");
+  assert.deepEqual(created.marks, []);
+});

@@ -389,13 +389,13 @@ export function KimiaApp() {
                     id: "PR-1404-" + String(600 + data.cases.length),
                     createdAt: nowStamp(),
                     createdBy: who.name,
-                    step: "salesMgr",
+                    step: "sales",
                     rejected: false,
                     rejectReason: "",
                     returned: false,
                     stopped: false,
                     history: [{ at: nowStamp(), actor: who.name, action: "بارگذاری تصویر حواله", note: item.originalName }],
-                    marks: [{ id: "m" + Date.now(), slot: "sales", user: who.name, title: who.title, at: nowStamp(), method: "stamp", stale: false }],
+                    marks: [],
                     attachments: [],
                     messages: [],
                     exit: null,
@@ -917,6 +917,23 @@ function hasInk(c: HTMLCanvasElement) {
   return c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0);
 }
 
+/** فقط محدوده‌ی خط‌های امضا، تا در کادر خودش بزرگ دیده شود */
+function croppedInk(c: HTMLCanvasElement) {
+  const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+  let left = c.width, top = c.height, right = 0, bottom = 0;
+  for (let i = 3; i < d.length; i += 4) {
+    if (!d[i]) continue;
+    const x = ((i - 3) / 4) % c.width, y = Math.floor((i - 3) / 4 / c.width);
+    left = Math.min(left, x); right = Math.max(right, x);
+    top = Math.min(top, y); bottom = Math.max(bottom, y);
+  }
+  const out = document.createElement("canvas");
+  out.width = right - left + 9;
+  out.height = bottom - top + 9;
+  out.getContext("2d")!.drawImage(c, left - 4, top - 4, out.width, out.height, 0, 0, out.width, out.height);
+  return out.toDataURL("image/png");
+}
+
 function SignaturePad({ onSave }: { onSave: (url: string) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
@@ -931,16 +948,19 @@ function SignaturePad({ onSave }: { onSave: (url: string) => void }) {
       <canvas
         ref={ref}
         width={520}
-        height={140}
+        height={260}
         className="w-full touch-none rounded-lg border border-line bg-white"
         onPointerDown={(e) => {
           drawing.current = true;
+          e.currentTarget.setPointerCapture(e.pointerId);
           const ctx = ref.current!.getContext("2d")!;
           const p = pos(e);
           ctx.beginPath();
           ctx.moveTo(p.x, p.y);
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = "#1c1917";
+          ctx.lineWidth = 7;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.strokeStyle = "#10246b";
         }}
         onPointerMove={(e) => {
           if (!drawing.current) return;
@@ -958,7 +978,7 @@ function SignaturePad({ onSave }: { onSave: (url: string) => void }) {
           const canvas = ref.current!;
           canvas.getContext("2d")!.clearRect(0, 0, canvas.width, canvas.height);
         }}>پاک کردن</button>
-        <button type="button" className="rounded bg-clay px-2 py-1 text-xs text-card" onClick={() => hasInk(ref.current!) && onSave(ref.current!.toDataURL("image/png"))}>ثبت امضا</button>
+        <button type="button" className="rounded bg-clay px-2 py-1 text-xs text-card" onClick={() => hasInk(ref.current!) && onSave(croppedInk(ref.current!))}>ثبت امضا</button>
       </div>
     </div>
   );

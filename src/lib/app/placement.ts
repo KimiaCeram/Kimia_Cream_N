@@ -8,11 +8,11 @@ export type Pos = { x: number; y: number; w: number; h: number; r: number };
 
 /** جای هر امضا در فرم «حواله فروش» کیمیا سرام، نسبت به خود برگه */
 const FORM: Record<Slot, [number, number]> = {
-  ceo: [0.178, 0.905],
-  finance: [0.361, 0.905],
-  accountant: [0.541, 0.905],
-  salesMgr: [0.722, 0.905],
-  sales: [0.891, 0.905],
+  ceo: [0.178, 0.912],
+  finance: [0.361, 0.912],
+  accountant: [0.541, 0.912],
+  salesMgr: [0.722, 0.912],
+  sales: [0.891, 0.912],
 };
 
 export const FULL_PAGE: Quad = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
@@ -30,7 +30,7 @@ export function slotPos(slot: Slot, q: Quad, imgW: number, imgH: number): Pos {
   const dy = (q[2].y - q[3].y) * imgH;
   const paperW = Math.hypot(dx, dy);
   const paperH = Math.hypot((q[3].x - q[0].x) * imgW, (q[3].y - q[0].y) * imgH);
-  return { x: c.x, y: c.y, w: (0.15 * paperW) / imgW, h: (0.13 * paperH) / imgH, r: (Math.atan2(dy, dx) * 180) / Math.PI };
+  return { x: c.x, y: c.y, w: (0.17 * paperW) / imgW, h: (0.135 * paperH) / imgH, r: (Math.atan2(dy, dx) * 180) / Math.PI };
 }
 
 /** برگه = بزرگ‌ترین ناحیه‌ی روشن و کم‌رنگ تصویر */

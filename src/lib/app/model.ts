@@ -90,7 +90,7 @@ export type AppState = {
 export const SLOT_LABEL: Record<Slot, string> = {
   sales: "کارشناس فروش",
   salesMgr: "مدیر فروش",
-  accountant: "حسابدار",
+  accountant: "حسابدار فروش",
   finance: "مدیر مالی",
   ceo: "مدیرعامل",
 };

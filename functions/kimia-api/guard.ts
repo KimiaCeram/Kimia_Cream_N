@@ -19,8 +19,8 @@ export function guardCase(me: Staff, old: CaseFile | null, c: CaseFile, policy: 
       versions: [],
       needAccountant: override ? !!c.needAccountant : rule.accountant,
       needFinance: override ? !!c.needFinance : rule.finance,
-      step: "salesMgr", rejected: false, rejectReason: "", returned: false, stopped: false, exit: null,
-      marks: [{ id: "m" + Date.now(), slot: "sales", user: me.name, title: me.title, at: stamp(), method: "stamp", stale: false }],
+      step: "sales", rejected: false, rejectReason: "", returned: false, stopped: false, exit: null,
+      marks: [],
       history: [log("بارگذاری تصویر حواله", c.originalName)],
       attachments: (c.attachments ?? []).map(cleanAttachment), messages: [],
     };
