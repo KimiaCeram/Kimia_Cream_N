@@ -35,9 +35,16 @@ export function validatePos(pos: unknown): Pos | undefined {
     return n;
   });
   const [x, y, w, h, r] = nums;
-  // مرزهای همان دستگاه مختصات نسبی؛ مقادیر منفی، NaN و ابعاد غیرواقعی رد می‌شوند
+  // کنترل محدوده‌ی واقعی کادر پس از چرخش، نه فقط مرکز و ابعاد جداگانه.
   if (x < 0 || y < 0 || x > 1 || y > 1 || w <= 0 || h <= 0 || w > 1 || h > 1 || r < -360 || r > 360) {
     throw new ApiError(400, "مختصات امضا خارج از محدوده برگه است.", "INVALID_POS");
+  }
+  const angle = (r * Math.PI) / 180;
+  const halfW = (Math.abs(w * Math.cos(angle)) + Math.abs(h * Math.sin(angle))) / 2;
+  const halfH = (Math.abs(w * Math.sin(angle)) + Math.abs(h * Math.cos(angle))) / 2;
+  const epsilon = 1e-9;
+  if (x - halfW < -epsilon || x + halfW > 1 + epsilon || y - halfH < -epsilon || y + halfH > 1 + epsilon) {
+    throw new ApiError(400, "کادر امضا باید کاملاً داخل محدوده برگه باشد.", "INVALID_POS");
   }
   return { x, y, w, h, r };
 }

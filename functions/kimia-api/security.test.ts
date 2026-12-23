@@ -181,3 +181,10 @@ test("valid placement from the existing 0..1 coordinate system is kept", () => {
   assert.equal(validateImageDataUrl(undefined), undefined);
   assert.equal(validatePos(undefined), undefined);
 });
+
+test("signature placement must remain fully inside the page", async () => {
+  const { validatePos } = await import("./security");
+  assert.deepEqual(validatePos({ x: 0.5, y: 0.5, w: 0.2, h: 0.2, r: 0 }), { x: 0.5, y: 0.5, w: 0.2, h: 0.2, r: 0 });
+  assert.throws(() => validatePos({ x: 0.05, y: 0.5, w: 0.2, h: 0.2, r: 0 }), /کادر امضا/);
+  assert.throws(() => validatePos({ x: 0.5, y: 0.5, w: 0.8, h: 0.2, r: 45 }), /کادر امضا/);
+});

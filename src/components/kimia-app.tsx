@@ -147,8 +147,8 @@ export function KimiaApp() {
                 <select value={reg.role} onChange={(e) => setReg({ ...reg, role: e.target.value as Role })} className="mb-2 w-full rounded-lg border border-line bg-white px-3 py-2">
                   {SIGNUP_ROLES.map((r) => <option key={r.role} value={r.role}>{r.title}</option>)}
                 </select>
-                <input type="password" value={reg.password} onChange={(e) => setReg({ ...reg, password: e.target.value })} placeholder="رمز عبور (حداقل ۶ کاراکتر)" autoComplete="new-password" dir="ltr" className="mb-2 w-full rounded-lg border border-line px-3 py-2 text-right" />
-                <input type="password" value={reg.confirm} onChange={(e) => setReg({ ...reg, confirm: e.target.value })} placeholder="تکرار رمز عبور" autoComplete="new-password" dir="ltr" className="mb-3 w-full rounded-lg border border-line px-3 py-2 text-right" />
+                <input type="password" minLength={8} required value={reg.password} onChange={(e) => setReg({ ...reg, password: e.target.value })} placeholder="رمز عبور (حداقل ۸ کاراکتر)" autoComplete="new-password" dir="ltr" className="mb-2 w-full rounded-lg border border-line px-3 py-2 text-right" />
+                <input type="password" minLength={8} required value={reg.confirm} onChange={(e) => setReg({ ...reg, confirm: e.target.value })} placeholder="تکرار رمز عبور" autoComplete="new-password" dir="ltr" className="mb-3 w-full rounded-lg border border-line px-3 py-2 text-right" />
               </>
             )}
             <button disabled={busy} className="w-full rounded-lg bg-clay py-2.5 text-card disabled:opacity-60" type="submit">{mode === "login" ? "ورود" : "ساخت حساب و ورود"}</button>

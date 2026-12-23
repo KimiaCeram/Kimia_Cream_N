@@ -52,7 +52,7 @@ export const mapProfile = (r: ProfileRow): Staff => ({
 });
 
 export async function fetchProfiles(): Promise<Staff[]> {
-  const res = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.profiles, queries: [Query.orderAsc("$createdAt"), Query.limit(200)] });
+  const res = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.profiles, queries: [Query.orderAsc("$createdAt"), Query.limit(5000)] });
   return (res.rows as unknown as ProfileRow[]).map(mapProfile);
 }
 
@@ -137,7 +137,7 @@ async function toStored(c: CaseFile): Promise<CaseFile> {
 
 // ───────── خواندن ─────────
 export async function fetchCases(): Promise<CaseFile[]> {
-  const res = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.cases, queries: [Query.orderDesc("$createdAt"), Query.limit(500)] });
+  const res = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.cases, queries: [Query.orderDesc("$createdAt"), Query.limit(5000)] });
   const cases = res.rows.map((d: any) => {
     const data = parseJson<CaseFile>(d.data);
     return { ...data, id: data.id || d.$id };
@@ -146,7 +146,7 @@ export async function fetchCases(): Promise<CaseFile[]> {
 }
 
 export async function fetchNotices(): Promise<Notice[]> {
-  const res = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.notices, queries: [Query.orderDesc("$createdAt"), Query.limit(200)] });
+  const res = await tablesDB().listRows({ databaseId: DB(), tableId: TBL.notices, queries: [Query.orderDesc("$createdAt"), Query.limit(5000)] });
   return res.rows.map((d: any) => parseJson<Notice>(d.data));
 }
 

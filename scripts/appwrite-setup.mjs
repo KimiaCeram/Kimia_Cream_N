@@ -34,7 +34,7 @@ while (!["ready", "failed"].includes(dep.status)) {
 if (dep.status !== "ready") throw new Error("انتشار Function ناموفق بود؛ لاگ را در کنسول Appwrite ببینید");
 
 // ۲) برچسب و مجوز ردیف برای کاربران موجود
-const { rows } = await db.listRows({ databaseId, tableId: "profiles", queries: [Query.limit(500)] });
+const { rows } = await db.listRows({ databaseId, tableId: "profiles", queries: [Query.limit(5000)] });
 for (const p of rows) {
   await db.updateRow({ databaseId, tableId: "profiles", rowId: p.$id, permissions: [`read("user:${p.$id}")`, ...read] });
   await users.updateLabels({ userId: p.$id, labels: p.active ? ["kimia"] : [] });
