@@ -5,7 +5,13 @@ import type { MouseEvent } from "react";
 import { reportSaveError, saveFile } from "@/lib/save-file";
 import { download, useDocPages } from "@/lib/app/use-doc-pages";
 import { detectPaper, FULL_PAGE, slotPos, toQuad, type Pos, type Pt, type Quad } from "@/lib/app/placement";
-import { Bell, Eye, EyeOff, FileText, LayoutDashboard, LogOut, Menu, Scale, Search, Settings, Upload, Users, X } from "lucide-react";
+import { Archive, BarChart3, Bell, FilePlus2, FileText, KeyRound, LayoutDashboard, LogOut, Menu, Scale, Search, Settings, Stamp, Upload, UserRound, Users, X } from "lucide-react";
+import logoMark from "@/assets/logo-mark.png";
+import { AuthScreen } from "@/components/kimia/login";
+import { Dashboard } from "@/components/kimia/dashboard";
+import { CasesTable } from "@/components/kimia/cases";
+import { ChangePassword, Profile, StaffManager } from "@/components/kimia/account";
+import { ConfirmDialog, StatusBadge, type Ask } from "@/components/kimia/ui";
 import {
   approvalsComplete,
   DEFAULT_POLICY,
@@ -23,24 +29,31 @@ import {
 } from "@/lib/app/model";
 import { cloudEnabled as CLOUD } from "@/lib/cloud/client";
 import { useCloud } from "@/lib/cloud/use-cloud";
-import { SIGNUP_ROLES, validateSignup } from "@/lib/app/accounts";
-import { exportCasesCsv, exportCasesXlsx } from "@/lib/export-xlsx";
+import { validateSignup } from "@/lib/app/accounts";
 import { useWeighbridge } from "@/lib/weighbridge/use-weighbridge";
 
-type Page = "dash" | "inbox" | "new" | "cases" | "file" | "scale" | "archive" | "notices" | "reports" | "staff" | "settings";
+type Page = "dash" | "inbox" | "new" | "cases" | "havaleh" | "file" | "scale" | "archive" | "notices" | "reports" | "staff" | "settings" | "profile" | "password";
 
-const NAV: { id: Page; label: string; roles: Role[] }[] = [
-  { id: "dash", label: "داشبورد", roles: ["admin", "ceo", "salesManager", "finance", "accountant", "sales", "archive", "weighbridge"] },
-  { id: "inbox", label: "کارتابل", roles: ["admin", "ceo", "salesManager", "finance", "accountant", "sales", "archive", "weighbridge"] },
-  { id: "new", label: "پرونده جدید", roles: ["admin", "sales", "salesManager"] },
-  { id: "cases", label: "پرونده‌ها", roles: ["admin", "ceo", "salesManager", "finance", "accountant", "sales", "archive", "weighbridge"] },
-  { id: "scale", label: "باسکول و خروج", roles: ["admin", "weighbridge", "ceo"] },
-  { id: "archive", label: "بایگانی فروش", roles: ["admin", "archive", "salesManager", "ceo"] },
-  { id: "notices", label: "اعلان‌ها", roles: ["admin", "ceo", "salesManager", "finance", "accountant", "sales", "archive", "weighbridge"] },
-  { id: "reports", label: "گزارش‌ها", roles: ["admin", "ceo", "salesManager", "finance"] },
-  { id: "staff", label: "کارکنان", roles: ["admin"] },
-  { id: "settings", label: "سیاست تأیید", roles: ["admin", "salesManager"] },
+const ALL: Role[] = ["admin", "ceo", "salesManager", "finance", "accountant", "sales", "archive", "weighbridge"];
+
+const NAV: { id: Page; label: string; group: string; roles: Role[] }[] = [
+  { id: "dash", group: "داشبورد", label: "داشبورد", roles: ALL },
+  { id: "cases", group: "فرآیندهای فروش", label: "پرونده‌های فروش", roles: ALL },
+  { id: "new", group: "فرآیندهای فروش", label: "ثبت پرونده جدید", roles: ["admin", "sales", "salesManager"] },
+  { id: "havaleh", group: "فرآیندهای فروش", label: "حواله‌ها", roles: ALL },
+  { id: "inbox", group: "فرآیندهای فروش", label: "تأییدها و امضاها", roles: ALL },
+  { id: "scale", group: "عملیات", label: "باسکول و خروج کالا", roles: ["admin", "weighbridge", "ceo"] },
+  { id: "reports", group: "مدیریت و نظارت", label: "گزارش‌ها و آمار", roles: ["admin", "ceo", "salesManager", "finance"] },
+  { id: "archive", group: "مدیریت و نظارت", label: "بایگانی اسناد", roles: ["admin", "archive", "salesManager", "ceo"] },
+  { id: "staff", group: "مدیریت و نظارت", label: "مدیریت کاربران", roles: ["admin"] },
+  { id: "settings", group: "مدیریت و نظارت", label: "تنظیمات سیستم", roles: ["admin", "salesManager"] },
+  { id: "notices", group: "حساب کاربری", label: "اعلان‌ها", roles: ALL },
+  { id: "profile", group: "حساب کاربری", label: "پروفایل من", roles: ALL },
+  { id: "password", group: "حساب کاربری", label: "تغییر رمز عبور", roles: ALL },
 ];
+
+/** همان نقش‌هایی که سرور اجازه‌ی توقف می‌دهد */
+const STOP_ROLES: Role[] = ["admin", "ceo", "salesManager", "finance"];
 
 function canAct(role: Role, c: CaseFile) {
   if (c.rejected || c.stopped || c.step === "done" || c.step === "scale") return false;
@@ -61,11 +74,12 @@ export function KimiaApp() {
   const [menu, setMenu] = useState(false);
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
-  const [showPass, setShowPass] = useState(false);
-  const [rememberUser, setRememberUser] = useState(false);
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [reg, setReg] = useState({ name: "", username: "", password: "", confirm: "", role: "sales" as Role });
   const [busy, setBusy] = useState(false);
+  const [remember, setRemember] = useState(true);
+  const [authError, setAuthError] = useState("");
+  const [ask, setAsk] = useState<Ask | null>(null);
 
   const cloud = useCloud(data, setData);
 
@@ -88,23 +102,20 @@ export function KimiaApp() {
   }
   async function login(username: string, password: string) {
     setBusy(true);
-    const r = await cloud.login(username, password);
+    setAuthError("");
+    const r = await cloud.login(username, password, remember);
     setBusy(false);
-    if (r.error) ping(r.error, 4000);
-    else if (rememberUser) window.localStorage.setItem("kimia-remembered-user", username);
-    else window.localStorage.removeItem("kimia-remembered-user");
+    if (r.error) setAuthError(r.error);
+    else setPass("");
   }
-  useEffect(() => {
-    const remembered = window.localStorage.getItem("kimia-remembered-user");
-    if (remembered) { setUser(remembered); setRememberUser(true); }
-  }, []);
   async function signup() {
     const err = validateSignup(reg);
-    if (err) return ping(err);
+    setAuthError(err ?? "");
+    if (err) return;
     setBusy(true);
     const r = await cloud.signup(reg);
     setBusy(false);
-    if (r.error) return ping(r.error, 4500);
+    if (r.error) return setAuthError(r.error);
     setReg({ name: "", username: "", password: "", confirm: "", role: "sales" });
     if (r.info) {
       ping(r.info, 5000);
@@ -116,61 +127,45 @@ export function KimiaApp() {
     return <div className="grid min-h-screen place-items-center bg-night px-6 text-center text-sm text-card">اتصال به سرور تنظیم نشده است. با مدیر سیستم تماس بگیرید.</div>;
   }
   if (!cloud.ready) {
-    return <div className="grid min-h-screen place-items-center bg-night text-sm text-card">در حال بارگذاری…</div>;
+    return (
+      <div className="grid min-h-screen place-items-center bg-paper" role="status" aria-label="در حال بارگذاری">
+        <div className="w-full max-w-sm space-y-3 px-6">
+          <img src={logoMark} alt="" className="mx-auto h-16" />
+          {[1, 2, 3].map((i) => <div key={i} className="h-11 animate-pulse rounded-xl bg-line" />)}
+        </div>
+      </div>
+    );
   }
 
   if (!me) {
     return (
-      <div className="login-shell min-h-screen text-ink">
-        <div className="login-layout mx-auto grid min-h-screen max-w-6xl items-center gap-8 px-4 py-8 lg:grid-cols-[1.05fr_.95fr]">
-          <section className="login-brand relative overflow-hidden rounded-[2rem] p-8 md:p-12">
-            <div className="brand-mark mb-8" aria-hidden="true"><span /><span /><span /></div>
-            <p className="text-sm font-semibold tracking-wide text-emerald-800">KIMIA CERAM TILE</p>
-            <h1 className="mt-3 text-3xl font-extrabold leading-tight md:text-5xl">پنل هوشمند کیمیا سرام</h1>
-            <p className="mt-5 max-w-xl text-sm leading-8 text-slate-600 md:text-base">سامانه یکپارچه مدیریت پرونده‌های فروش، حواله‌ها، تأییدها، انبار و گردش اسناد سازمانی</p>
-            <div className="mt-10 grid grid-cols-3 gap-3 text-center text-xs text-slate-600">
-              <div className="rounded-xl border border-white/80 bg-white/70 p-3">گردش کار شفاف</div>
-              <div className="rounded-xl border border-white/80 bg-white/70 p-3">دسترسی امن</div>
-              <div className="rounded-xl border border-white/80 bg-white/70 p-3">اسناد یکپارچه</div>
-            </div>
-          </section>
-          <form className="login-card rounded-3xl border border-white/70 bg-white p-6 shadow-2xl md:p-9" onSubmit={(e) => { e.preventDefault(); if (busy) return; if (mode === "login") void login(user.trim(), pass); else void signup(); }}>
-            <div className="mb-7">
-              <p className="text-xs font-semibold tracking-widest text-emerald-700">KIMIA CERAM TILE</p>
-              <h2 className="mt-2 text-2xl font-bold">{mode === "login" ? "ورود به سامانه" : "درخواست ایجاد حساب"}</h2>
-              <p className="mt-2 text-sm text-muted">{mode === "login" ? "برای ادامه، اطلاعات حساب سازمانی خود را وارد کنید." : "اطلاعات خود را ثبت کنید تا پس از بررسی مدیر سیستم فعال شود."}</p>
-            </div>
-            <div className="mb-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1 text-sm">
-              <button type="button" onClick={() => setMode("login")} className={`rounded-lg py-2.5 ${mode === "login" ? "bg-white font-semibold text-emerald-800 shadow-sm" : "text-slate-500"}`}>ورود</button>
-              <button type="button" onClick={() => setMode("signup")} className={`rounded-lg py-2.5 ${mode === "signup" ? "bg-white font-semibold text-emerald-800 shadow-sm" : "text-slate-500"}`}>ثبت‌نام</button>
-            </div>
-            {mode === "login" ? <>
-              <label className="mb-1 block text-xs font-medium text-slate-600">نام کاربری</label>
-              <input required value={user} onChange={(e) => setUser(e.target.value)} placeholder="نام کاربری سازمانی" autoComplete="username" dir="ltr" className="mb-4 w-full rounded-xl border border-line bg-slate-50 px-4 py-3 text-left" />
-              <label className="mb-1 block text-xs font-medium text-slate-600">رمز عبور</label>
-              <div className="relative mb-3"><input required type={showPass ? "text" : "password"} value={pass} onChange={(e) => setPass(e.target.value)} placeholder="رمز عبور" autoComplete="current-password" dir="ltr" className="w-full rounded-xl border border-line bg-slate-50 px-4 py-3 pl-12 text-left"/><button type="button" className="absolute left-3 top-3 text-slate-500" onClick={() => setShowPass((v) => !v)} aria-label={showPass ? "مخفی کردن رمز" : "نمایش رمز"}>{showPass ? <EyeOff size={18}/> : <Eye size={18}/>}</button></div>
-              <label className="mb-5 flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={rememberUser} onChange={(e) => setRememberUser(e.target.checked)}/> مرا به خاطر بسپار (فقط نام کاربری)</label>
-            </> : <>
-              <input required value={reg.name} onChange={(e) => setReg({ ...reg, name: e.target.value })} placeholder="نام و نام خانوادگی" autoComplete="name" className="mb-3 w-full rounded-xl border border-line bg-slate-50 px-4 py-3" />
-              <input required value={reg.username} onChange={(e) => setReg({ ...reg, username: e.target.value })} placeholder="نام کاربری (انگلیسی)" autoComplete="username" dir="ltr" className="mb-3 w-full rounded-xl border border-line bg-slate-50 px-4 py-3 text-left" />
-              <select value={reg.role} onChange={(e) => setReg({ ...reg, role: e.target.value as Role })} className="mb-3 w-full rounded-xl border border-line bg-slate-50 px-4 py-3">{SIGNUP_ROLES.map((r) => <option key={r.role} value={r.role}>{r.title}</option>)}</select>
-              <input type="password" minLength={8} required value={reg.password} onChange={(e) => setReg({ ...reg, password: e.target.value })} placeholder="رمز عبور (حداقل ۸ کاراکتر)" autoComplete="new-password" dir="ltr" className="mb-3 w-full rounded-xl border border-line bg-slate-50 px-4 py-3 text-left" />
-              <input type="password" minLength={8} required value={reg.confirm} onChange={(e) => setReg({ ...reg, confirm: e.target.value })} placeholder="تکرار رمز عبور" autoComplete="new-password" dir="ltr" className="mb-4 w-full rounded-xl border border-line bg-slate-50 px-4 py-3 text-left" />
-            </>}
-            <button disabled={busy} className="w-full rounded-xl bg-emerald-800 py-3.5 font-semibold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-700 disabled:opacity-60" type="submit">{busy ? "در حال بررسی…" : mode === "login" ? "ورود امن به سامانه" : "ارسال درخواست ثبت‌نام"}</button>
-            <p className="mt-4 text-center text-xs leading-6 text-muted">{mode === "signup" ? "حساب جدید پس از تأیید مدیر سیستم فعال می‌شود." : "دسترسی شما بر اساس نقش سازمانی و مجوزهای تعریف‌شده کنترل می‌شود."}</p>
-          </form>
-        </div>
-        {toast && <div role="status" className="fixed inset-x-4 bottom-4 z-30 mx-auto max-w-md rounded-xl bg-white px-4 py-3 text-center text-sm text-ink shadow-xl">{toast}</div>}
-      </div>
+      <>
+        <AuthScreen
+          mode={mode}
+          setMode={(m) => { setMode(m); setAuthError(""); }}
+          user={user}
+          setUser={setUser}
+          pass={pass}
+          setPass={setPass}
+          remember={remember}
+          setRemember={setRemember}
+          reg={reg}
+          setReg={setReg}
+          busy={busy}
+          error={authError}
+          onSubmit={() => void (mode === "login" ? login(user.trim(), pass) : signup())}
+        />
+        {toast && <div role="status" className="pop-in fixed inset-x-4 bottom-4 z-30 mx-auto max-w-md rounded-xl bg-night px-4 py-3 text-center text-sm text-white shadow-lg">{toast}</div>}
+      </>
     );
   }
 
   const who = me;
   const nav = NAV.filter((n) => n.roles.includes(who.role));
   const open = data.cases.find((c) => c.id === openId) ?? null;
-  const needle = q.trim().toLocaleLowerCase();
-  const visible = data.cases.filter((c) => !needle || `${c.id} ${c.note} ${c.originalName} ${c.createdBy} ${c.history.map((h) => `${h.actor} ${h.action} ${h.note}`).join(" ")}`.toLocaleLowerCase().includes(needle));
+  const visible = data.cases.filter((c) => `${c.id} ${c.note} ${c.originalName} ${c.createdBy}`.includes(q.trim()));
+  const inbox = data.cases.filter((c) => canAct(who.role, c) || (who.role === "weighbridge" && c.step === "scale" && !c.rejected && !c.stopped) || (who.role === "sales" && (c.rejected || c.returned)));
+  const openCase = (id: string) => go("file", id);
 
   function go(p: Page, id?: string) {
     if (id) setOpenId(id);
@@ -253,8 +248,7 @@ export function KimiaApp() {
     );
   }
 
-  async function reject(id: string) {
-    const reason = window.prompt("علت رد") ?? "";
+  async function reject(id: string, reason: string) {
     if (!reason.trim()) return;
 
     if (CLOUD) {
@@ -323,8 +317,7 @@ export function KimiaApp() {
     );
   }
 
-  async function stop(id: string) {
-    const reason = window.prompt("علت توقف") ?? "";
+  async function stop(id: string, reason: string) {
     if (!reason.trim()) return;
 
     if (CLOUD) {
@@ -339,111 +332,215 @@ export function KimiaApp() {
     updateCase(id, (c) => ({ ...c, stopped: true, history: [...c.history, { at: nowStamp(), actor: who.name, action: "توقف", note: reason.trim() }] }), "پرونده متوقف شد.");
   }
 
+  const found = q.trim() ? visible.slice(0, 6) : [];
+
   return (
     <div className="min-h-screen bg-paper text-ink">
-      <div className="app-shell flex min-h-screen">
-        <aside className={`app-sidebar no-print fixed inset-y-0 z-20 w-64 text-white transition-transform duration-200 md:sticky md:top-0 md:h-screen md:translate-x-0 ${menu ? "translate-x-0" : "translate-x-full md:translate-x-0"}`}>
-          <div className="sidebar-brand flex items-center justify-between border-b border-white/10 px-5 py-5">
-            <div className="flex items-center gap-3"><div className="brand-mark brand-mark-small" aria-hidden="true"><span /><span /><span /></div><div><div className="font-bold">کیمیا سرام</div><div className="text-[10px] tracking-widest text-emerald-100/70">KIMIA CERAM TILE</div></div></div>
-            <button className="md:hidden" type="button" onClick={() => setMenu(false)} aria-label="بستن"><X size={18} /></button>
+      <div className="flex min-h-screen">
+        <aside className={`no-print fixed inset-y-0 right-0 z-20 flex w-64 flex-col overflow-y-auto bg-night text-white transition-transform duration-200 md:sticky md:top-0 md:h-screen md:translate-x-0 ${menu ? "translate-x-0" : "invisible translate-x-full md:visible"}`}>
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-4">
+            <div className="flex items-center gap-3">
+              <span className="grid h-11 w-11 place-items-center rounded-xl bg-white p-1"><img src={logoMark} alt="" className="h-full w-full object-contain" /></span>
+              <div>
+                <div className="font-bold">کیمیا سرام</div>
+                <div className="text-xs text-white/60">پنل هوشمند</div>
+              </div>
+            </div>
+            <button className="p-1 md:hidden" type="button" onClick={() => setMenu(false)} aria-label="بستن منو"><X size={18} /></button>
           </div>
-          <div className="px-5 py-4"><div className="text-xs text-emerald-100/60">حساب کاربری</div><div className="mt-1 font-semibold">{who.name}</div><div className="text-xs text-emerald-100/70">{who.title}</div></div>
-          <nav className="space-y-1 px-3 pb-5">
-            <div className="px-3 pb-2 pt-1 text-[10px] font-semibold tracking-widest text-emerald-100/50">فضای کاری</div>
-            {nav.filter((n) => ["dash", "inbox", "new", "cases"].includes(n.id)).map((item) => <button key={item.id} type="button" onClick={() => go(item.id)} className={`sidebar-link flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm ${page === item.id ? "active" : ""}`}><Icon id={item.id} />{item.label}</button>)}
-            <div className="px-3 pb-2 pt-5 text-[10px] font-semibold tracking-widest text-emerald-100/50">عملیات و اسناد</div>
-            {nav.filter((n) => ["scale", "archive", "notices"].includes(n.id)).map((item) => <button key={item.id} type="button" onClick={() => go(item.id)} className={`sidebar-link flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm ${page === item.id ? "active" : ""}`}><Icon id={item.id} />{item.label}</button>)}
-            <div className="px-3 pb-2 pt-5 text-[10px] font-semibold tracking-widest text-emerald-100/50">مدیریت سامانه</div>
-            {nav.filter((n) => ["reports", "staff", "settings"].includes(n.id)).map((item) => <button key={item.id} type="button" onClick={() => go(item.id)} className={`sidebar-link flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm ${page === item.id ? "active" : ""}`}><Icon id={item.id} />{item.label}</button>)}
+          <nav className="flex-1 p-3">
+            {[...new Set(nav.map((n) => n.group))].map((group) => (
+              <div key={group} className="mb-3">
+                {group !== "داشبورد" && <p className="px-3 pb-1 text-xs text-white/45">{group}</p>}
+                {nav.filter((n) => n.group === group).map((item) => (
+                  <button key={item.id} type="button" onClick={() => go(item.id)} aria-current={page === item.id ? "page" : undefined} className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm ${page === item.id ? "!bg-clay font-semibold" : ""}`}>
+                    <Icon id={item.id} />
+                    {item.label}
+                  </button>
+                ))}
+                {group === "حساب کاربری" && (
+                  <button type="button" className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm" onClick={() => void cloud.logout()}>
+                    <LogOut size={16} /> خروج از سیستم
+                  </button>
+                )}
+              </div>
+            ))}
           </nav>
-          <div className="absolute inset-x-3 bottom-4 border-t border-white/10 pt-3"><button type="button" className="sidebar-link flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm" onClick={() => void cloud.logout()}><LogOut size={16}/> خروج امن از سامانه</button></div>
+          <div className="border-t border-white/10 p-4 text-sm">
+            <div>{who.name}</div>
+            <div className="text-xs text-white/60">{who.title}</div>
+          </div>
         </aside>
-        {menu && <button className="fixed inset-0 z-10 bg-slate-950/50 backdrop-blur-sm md:hidden" aria-label="بستن" onClick={() => setMenu(false)} />}
+        {menu && <button className="fade-in fixed inset-0 z-[15] bg-black/40 md:hidden" aria-label="بستن منو" onClick={() => setMenu(false)} />}
         <div className="min-w-0 flex-1">
-          <header className="app-header no-print sticky top-0 z-10 flex items-center gap-3 border-b border-line px-4 py-3 md:px-7">
-            <button type="button" className="rounded-lg p-2 hover:bg-slate-100 md:hidden" onClick={() => setMenu(true)} aria-label="منو"><Menu /></button>
-            <div className="min-w-0"><div className="text-[10px] font-semibold tracking-widest text-emerald-700">KIMIA CERAM TILE</div><h1 className="truncate text-base font-bold md:text-lg">{page === "file" ? "جزئیات پرونده" : nav.find((n) => n.id === page)?.label}</h1></div>
-            <div className="relative mr-auto w-full max-w-md"><Search className="pointer-events-none absolute top-3 right-3 text-muted" size={16}/><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="جست‌وجو در شماره، توضیحات، نام فایل و سوابق…" className="w-full rounded-xl border border-line bg-slate-50 py-2.5 pr-10 pl-3 text-sm" /></div>
-            <button type="button" onClick={() => go("notices")} aria-label="اعلان‌ها" className="relative rounded-xl border border-line bg-white p-2.5 text-slate-700 shadow-sm"><Bell size={18}/>{data.notices.some((n) => !n.read) && <span className="absolute -top-1 -left-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white"/>}</button>
+          <header className="no-print sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-card px-4 py-3">
+            <button type="button" className="md:hidden" onClick={() => setMenu(true)} aria-label="منو"><Menu /></button>
+            <h1 className="hidden font-semibold whitespace-nowrap sm:block">{page === "file" ? "پرونده حواله" : nav.find((n) => n.id === page)?.label}</h1>
+            <div className="relative mr-auto w-full max-w-sm">
+              <Search className="pointer-events-none absolute top-3 right-2.5 text-muted" size={16} />
+              <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setQ("")} placeholder="جست‌وجوی پرونده…" aria-label="جست‌وجوی سراسری" className="field !bg-paper !pr-9" />
+              {q.trim() && (
+                <div className="pop-in absolute inset-x-0 top-full mt-1 overflow-hidden rounded-xl border border-line bg-card shadow-xl">
+                  {!found.length && <p className="p-3 text-sm text-muted">چیزی پیدا نشد.</p>}
+                  {found.map((c) => (
+                    <button key={c.id} type="button" className="flex w-full items-center justify-between gap-2 border-t border-line px-3 py-2 text-sm first:border-0" onClick={() => { setQ(""); openCase(c.id); }}>
+                      <span dir="ltr">{c.id}</span>
+                      <StatusBadge c={c} />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button type="button" onClick={() => go("notices")} aria-label="اعلان‌ها" className="relative p-1">
+              <Bell size={19} />
+              {data.notices.some((n) => !n.read) && <span className="absolute top-0 left-0 h-2.5 w-2.5 rounded-full bg-brand-red" />}
+            </button>
           </header>
-          <main className="page-in mx-auto w-full max-w-[1600px] p-4 md:p-7">
-            {page === "dash" && <Dash cases={data.cases} role={who.role} currentUser={who.name} onOpen={(id) => go("file", id)} />}
-            {page === "inbox" && <List rows={data.cases.filter((c) => canAct(who.role, c) || (who.role === "weighbridge" && c.step === "scale" && !c.rejected && !c.stopped) || (who.role === "sales" && (c.rejected || c.returned)))} onOpen={(id) => go("file", id)} />}
-            {page === "new" && <NewCase policy={data.policy} canOverride={who.role === "admin" || who.role === "salesManager"} onCreate={(item) => { const row: CaseFile = { ...item, id: "PR-1404-" + String(600 + data.cases.length), createdAt: nowStamp(), createdBy: who.name, step: "sales", rejected: false, rejectReason: "", returned: false, stopped: false, history: [{ at: nowStamp(), actor: who.name, action: "بارگذاری تصویر حواله", note: item.originalName }], marks: [], attachments: [], messages: [], exit: null }; patch((d) => notify("پرونده " + row.id + " ساخته شد.", row.id, { ...d, cases: [row, ...d.cases] })); ping("پرونده ساخته شد."); go("file", row.id); }} />}
-            {page === "cases" && <List rows={visible} onOpen={(id) => go("file", id)} />}
-            {page === "file" && open && <CaseView c={open} role={who.role} actor={who.name} title={who.title} key={open.id} onApprove={(method, url, pos) => approve(open.id, method, url, pos)} onReject={() => reject(open.id)} onBack={(to, reason) => sendBack(open.id, to, reason)} onRefer={(to, reason) => refer(open.id, to, reason)} onStop={() => stop(open.id)} onMessage={(text) => updateCase(open.id, (c) => ({ ...c, messages: [...c.messages, { id: "m" + Date.now(), who: who.name, at: nowStamp(), text }] }), "پیام جدید در پرونده")} onNewVersion={(name, url) => newVersion(open.id, name, url)} onAttach={(file) => updateCase(open.id, (c) => ({ ...c, attachments: [...c.attachments, file] }), "پیوست اضافه شد")} />}
-            {page === "scale" && <ScaleBoard rows={data.cases.filter((c) => c.step === "scale" || c.step === "done")} can={who.role === "admin" || who.role === "weighbridge"} onSave={(id, exit) => { const c = data.cases.find((x) => x.id === id); if (!c || c.step !== "scale" || c.rejected || c.stopped || c.returned || !approvalsComplete(c)) return ping("خروج مجاز نیست؛ تأییدهای الزامی کامل نیست."); updateCase(id, (row) => ({ ...row, step: "done", exit: { ...exit, operator: who.name }, history: [...row.history, { at: nowStamp(), actor: who.name, action: "تأیید خروج", note: String(exit.gross - exit.tare) }] }), "خروج تکمیل شد و در بایگانی ماند."); ping("خروج ثبت شد"); }} />}
-            {page === "archive" && <List rows={data.cases.filter((c) => (c.step === "scale" || c.step === "done") && (!q || c.id.includes(q)))} onOpen={(id) => go("file", id)} />}
-            {page === "notices" && <section className="overflow-hidden rounded-2xl border border-line bg-card">{data.notices.map((n) => <button key={n.id} type="button" className="block w-full border-b border-line px-4 py-4 text-right transition hover:bg-slate-50" onClick={() => { patch((d) => ({ ...d, notices: d.notices.map((x) => (x.id === n.id ? { ...x, read: true } : x)) })); if (n.caseId) go("file", n.caseId); }}><div className={n.read ? "text-muted" : "font-semibold"}>{n.text}</div><div className="mt-1 text-xs text-muted">{n.at}</div></button>)}</section>}
-            {page === "reports" && <Reports cases={visible} />}
-            {page === "staff" && <StaffTable staff={data.staff} onToggle={(id) => patch((d) => ({ ...d, staff: d.staff.map((s) => (s.id === id ? { ...s, active: !s.active } : s)) }))} />}
-            {page === "settings" && <PolicyEditor policy={data.policy} onChange={(policy) => { patch((d) => ({ ...d, policy })); ping("سیاست پیش‌فرض ذخیره شد. پرونده‌های قبلی عوض نشدند."); }} />}
+          <main key={page} className="page-in mx-auto max-w-7xl p-4 md:p-6">
+            {page === "dash" && (
+              <Dashboard
+                cases={data.cases}
+                attention={inbox}
+                notices={data.notices}
+                name={who.name}
+                quick={nav.filter((n) => ["new", "inbox", "cases", "scale", "reports", "staff"].includes(n.id)).map((n) => ({ label: n.label, icon: <Icon id={n.id} />, run: () => go(n.id) }))}
+                onOpen={openCase}
+                onList={(p) => go(nav.some((n) => n.id === p) ? p : "cases")}
+                onNotices={() => go("notices")}
+              />
+            )}
+            {page === "inbox" && <CasesTable key="inbox" rows={inbox} onOpen={openCase} />}
+            {page === "havaleh" && <CasesTable key="havaleh" rows={data.cases} onOpen={openCase} documents />}
+            {page === "profile" && <Profile me={who} />}
+            {page === "password" && <ChangePassword onSave={cloud.changePassword} />}
+            {page === "new" && (
+              <NewCase
+                policy={data.policy}
+                canOverride={who.role === "admin" || who.role === "salesManager"}
+                onCreate={(item) => {
+                  const row: CaseFile = {
+                    ...item,
+                    id: "PR-1404-" + String(600 + data.cases.length),
+                    createdAt: nowStamp(),
+                    createdBy: who.name,
+                    step: "sales",
+                    rejected: false,
+                    rejectReason: "",
+                    returned: false,
+                    stopped: false,
+                    history: [{ at: nowStamp(), actor: who.name, action: "بارگذاری تصویر حواله", note: item.originalName }],
+                    marks: [],
+                    attachments: [],
+                    messages: [],
+                    exit: null,
+                  };
+                  patch((d) => notify("پرونده " + row.id + " ساخته شد.", row.id, { ...d, cases: [row, ...d.cases] }));
+                  ping("پرونده ساخته شد. مشخصات روی تصویر می‌ماند و دوباره پرسیده نشد.");
+                  go("file", row.id);
+                }}
+              />
+            )}
+            {page === "cases" && <CasesTable key="cases" rows={data.cases} onOpen={openCase} />}
+            {page === "file" && open && (
+              <CaseView
+                c={open}
+                role={who.role}
+                actor={who.name}
+                title={who.title}
+                key={open.id}
+                onApprove={(method, url, pos) => approve(open.id, method, url, pos)}
+                staff={data.staff}
+                onReject={() => setAsk({ title: "رد پرونده " + open.id, confirm: "رد پرونده", danger: true, reasonLabel: "علت رد", run: (reason) => void reject(open.id, reason) })}
+                onBack={(to, reason) => sendBack(open.id, to, reason)}
+                onRefer={(to, reason) => refer(open.id, to, reason)}
+                onStop={() => setAsk({ title: "توقف پرونده " + open.id, confirm: "توقف پرونده", danger: true, reasonLabel: "علت توقف", run: (reason) => void stop(open.id, reason) })}
+                onMessage={(text) =>
+                  updateCase(open.id, (c) => ({ ...c, messages: [...c.messages, { id: "m" + Date.now(), who: who.name, at: nowStamp(), text }] }), "پیام جدید در پرونده")
+                }
+                onNewVersion={(name, url) => newVersion(open.id, name, url)}
+                onAttach={(file) => updateCase(open.id, (c) => ({ ...c, attachments: [...c.attachments, file] }), "پیوست اضافه شد")}
+              />
+            )}
+            {page === "scale" && (
+              <ScaleBoard
+                rows={data.cases.filter((c) => c.step === "scale" || c.step === "done")}
+                can={who.role === "admin" || who.role === "weighbridge"}
+                onSave={(id, exit) => {
+                  const c = data.cases.find((x) => x.id === id);
+                  if (!c || c.step !== "scale" || c.rejected || c.stopped || c.returned || !approvalsComplete(c)) {
+                    return ping("خروج مجاز نیست؛ تأییدهای الزامی کامل نیست.");
+                  }
+                  updateCase(
+                    id,
+                    (row) => ({
+                      ...row,
+                      step: "done",
+                      exit: { ...exit, operator: who.name },
+                      history: [...row.history, { at: nowStamp(), actor: who.name, action: "تأیید خروج", note: String(exit.gross - exit.tare) }],
+                    }),
+                    "خروج تکمیل شد و در بایگانی ماند.",
+                  );
+                  ping("خروج ثبت شد");
+                }}
+              />
+            )}
+            {page === "archive" && (
+              <CasesTable key="archive" rows={data.cases.filter((c) => c.step === "scale" || c.step === "done")} onOpen={openCase} documents />
+            )}
+            {page === "notices" && (
+              <section className="rounded-2xl border border-line bg-card">
+                {data.notices.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className="block w-full border-b border-line px-4 py-3 text-right"
+                    onClick={() => {
+                      patch((d) => ({ ...d, notices: d.notices.map((x) => (x.id === n.id ? { ...x, read: true } : x)) }));
+                      if (n.caseId) go("file", n.caseId);
+                    }}
+                  >
+                    <div className={n.read ? "text-muted" : "font-medium"}>{n.text}</div>
+                    <div className="text-xs text-muted">{n.at}</div>
+                  </button>
+                ))}
+              </section>
+            )}
+            {page === "reports" && <Reports cases={visible} onOpen={openCase} />}
+            {page === "staff" && (
+              <StaffManager
+                staff={data.staff}
+                cases={data.cases}
+                meId={who.id}
+                nav={NAV}
+                ask={setAsk}
+                onToggle={(id) => patch((d) => ({ ...d, staff: d.staff.map((s) => (s.id === id ? { ...s, active: !s.active } : s)) }))}
+              />
+            )}
+            {page === "settings" && (
+              <PolicyEditor
+                policy={data.policy}
+                onChange={(policy) => {
+                  patch((d) => ({ ...d, policy }));
+                  ping("سیاست پیش‌فرض ذخیره شد. پرونده‌های قبلی عوض نشدند.");
+                }}
+              />
+            )}
           </main>
         </div>
       </div>
       {cloud.syncError && <div className="no-print fixed top-3 left-1/2 z-30 -translate-x-1/2 rounded-full bg-bad px-4 py-1.5 text-xs text-card">ارسال به سرور ناموفق بود؛ دوباره تلاش می‌شود.</div>}
-      {toast && <div className="fixed bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-night px-4 py-2 text-sm text-card">{toast}</div>}
+      {toast && <div role="status" className="pop-in fixed inset-x-4 bottom-4 z-30 mx-auto max-w-md rounded-xl bg-night px-4 py-3 text-center text-sm text-white shadow-lg">{toast}</div>}
+      {ask && <ConfirmDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
     </div>
   );
 }
 
 function Icon({ id }: { id: Page }) {
-  const common = { size: 16 };
-  if (id === "new") return <Upload {...common} />;
-  if (id === "scale") return <Scale {...common} />;
-  if (id === "staff") return <Users {...common} />;
-  if (id === "settings") return <Settings {...common} />;
-  if (id === "notices") return <Bell {...common} />;
-  if (id === "cases" || id === "archive" || id === "file") return <FileText {...common} />;
-  return <LayoutDashboard {...common} />;
-}
-
-function Dash({ cases, role, currentUser, onOpen }: { cases: CaseFile[]; role: Role; currentUser: string; onOpen: (id: string) => void }) {
-  const actionable = cases.filter((c) => canAct(role, c));
-  const waiting = cases.filter((c) => !c.rejected && !c.stopped && c.step !== "done" && c.step !== "scale").length;
-  const cards = role === "weighbridge" ? [["آماده توزین", String(cases.filter((c) => c.step === "scale").length)], ["خروج تکمیل‌شده", String(cases.filter((c) => c.step === "done").length)]]
-    : role === "archive" ? [["در انتظار بایگانی", String(cases.filter((c) => c.step === "scale").length)], ["بایگانی‌شده", String(cases.filter((c) => c.step === "done").length)]]
-    : role === "sales" ? [["پرونده‌های من", String(cases.filter((c) => c.createdBy === currentUser).length)], ["نیازمند اقدام من", String(actionable.length)], ["برگشتی برای اصلاح", String(cases.filter((c) => c.returned && !c.rejected).length)]]
-    : role === "accountant" || role === "finance" || role === "ceo" ? [["در انتظار بررسی من", String(actionable.length)], ["کل پرونده‌های در جریان", String(waiting)], ["تکمیل‌شده", String(cases.filter((c) => c.step === "done").length)]]
-    : [["کل پرونده‌ها", String(cases.length)], ["در انتظار تأیید", String(waiting)], ["برگشتی", String(cases.filter((c) => c.returned).length)], ["آماده باسکول", String(cases.filter((c) => c.step === "scale").length)], ["خروج تکمیل", String(cases.filter((c) => c.step === "done").length)], ["رد شده", String(cases.filter((c) => c.rejected).length)]];
-  const title = role === "sales" ? "میز کار کارشناس فروش" : role === "salesManager" ? "میز کار مدیر فروش" : role === "accountant" ? "میز کار حسابداری فروش" : role === "finance" ? "میز کار امور مالی" : role === "ceo" ? "نمای مدیریتی مدیرعامل" : role === "weighbridge" ? "میز کار باسکول" : role === "archive" ? "میز کار بایگانی" : "مرکز کنترل مدیریت سیستم";
-  const pending = role === "weighbridge" ? cases.filter((c) => c.step === "scale") : role === "archive" ? cases.filter((c) => c.step === "scale" || c.step === "done") : actionable.length ? actionable : cases.filter((c) => !c.rejected && !c.stopped && c.step !== "done");
-  return <div className="space-y-6">
-    <section className="dashboard-hero rounded-2xl p-5 md:p-7"><div className="max-w-2xl"><div className="text-xs font-semibold tracking-widest text-emerald-700">KIMIA CERAM TILE · WORKSPACE</div><h2 className="mt-2 text-2xl font-bold md:text-3xl">{title}</h2><p className="mt-2 text-sm leading-7 text-slate-600">خلاصه وضعیت کارها و پرونده‌هایی که در این مرحله به رسیدگی نیاز دارند.</p></div></section>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{cards.map(([label, value], i) => <div key={label} className={`metric-card metric-${i % 4} rounded-2xl border border-line bg-white p-4`}><div className="text-sm text-muted">{label}</div><div className="mt-2 text-3xl font-bold tracking-tight">{value}</div></div>)}</div>
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(280px,.65fr)]">
-      <section className="overflow-hidden rounded-2xl border border-line bg-white"><div className="flex items-center justify-between border-b border-line px-5 py-4"><div><h3 className="font-bold">{role === "weighbridge" ? "پرونده‌های آماده توزین" : role === "archive" ? "پرونده‌های آماده بایگانی" : "کارهای نیازمند رسیدگی"}</h3><p className="mt-1 text-xs text-muted">اولویت با مواردی است که در مرحله کاری شما قرار دارند.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">{pending.length} مورد</span></div>{pending.length ? <List rows={pending.slice(0, 7)} onOpen={onOpen}/> : <div className="p-8 text-center text-sm text-muted">در حال حاضر کاری برای رسیدگی وجود ندارد.</div>}</section>
-      <section className="rounded-2xl border border-line bg-white p-5"><h3 className="font-bold">نمای کلی گردش پرونده</h3><div className="mt-5 space-y-4">{[["در انتظار تأیید", waiting], ["برگشتی برای اصلاح", cases.filter((c) => c.returned && !c.rejected).length], ["آماده باسکول", cases.filter((c) => c.step === "scale").length], ["خروج تکمیل‌شده", cases.filter((c) => c.step === "done").length]].map(([label, value]) => <div key={String(label)}><div className="mb-1 flex justify-between text-sm"><span>{label}</span><b>{value}</b></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-700" style={{ width: `${cases.length ? Math.min(100, Number(value) / cases.length * 100) : 0}%` }}/></div></div>)}</div><p className="mt-5 border-t border-line pt-4 text-xs leading-6 text-muted">اطلاعات این بخش از پرونده‌های ثبت‌شده در سامانه محاسبه می‌شود.</p></section>
-    </div>
-  </div>;
-}
-
-function List({ rows, onOpen }: { rows: CaseFile[]; onOpen: (id: string) => void }) {
-  if (!rows.length) return <p className="rounded-2xl border border-line bg-card p-4 text-sm text-muted">موردی در این فهرست نیست.</p>;
-  return (
-    <div className="overflow-x-auto rounded-2xl border border-line bg-card">
-      <table className="w-full text-sm">
-        <thead className="text-muted">
-          <tr>
-            {["پرونده", "نوع", "وضعیت", "سیاست مالی", ""].map((h) => (
-              <th key={h} className="px-3 py-2 text-right font-medium">{h}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((c) => (
-            <tr key={c.id} className="border-t border-line">
-              <td className="px-3 py-2 font-medium">{c.id}</td>
-              <td className="px-3 py-2">{c.route === "export" ? "صادراتی" : "عادی"}</td>
-              <td className="px-3 py-2">{caseStatus(c)}</td>
-              <td className="px-3 py-2 text-xs text-muted">{c.needAccountant ? "حسابدار" : "بدون حسابدار"} / {c.needFinance ? "مالی" : "بدون مالی"}</td>
-              <td className="px-3 py-2"><button type="button" className="text-clay" onClick={() => onOpen(c.id)}>باز کردن</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  const Glyph = {
+    dash: LayoutDashboard, inbox: Stamp, new: FilePlus2, cases: FileText, havaleh: Upload, file: FileText, scale: Scale,
+    archive: Archive, notices: Bell, reports: BarChart3, staff: Users, settings: Settings, profile: UserRound, password: KeyRound,
+  }[id];
+  return <Glyph size={16} />;
 }
 
 function NewCase({
@@ -521,6 +618,7 @@ function CaseView(props: {
   role: Role;
   actor: string;
   title: string;
+  staff: AppState["staff"];
   onApprove: (method: "stamp" | "sign", dataUrl?: string, pos?: Pos) => void;
   onReject: () => void;
   onBack: (to: Slot, reason: string) => void;
@@ -613,12 +711,44 @@ function CaseView(props: {
     containerType: "size" as const,
   });
   const canReplace = (props.role === "sales" || props.role === "admin") && !c.stopped && c.step !== "scale" && c.step !== "done";
+  const slots = pathOf(c);
+  const approved = slots.filter((s) => c.marks.some((m) => m.slot === s && !m.stale));
+  const remaining = slots.filter((s) => !approved.includes(s));
+  const closed = c.rejected || c.stopped;
+  const stageRole: Role | null = closed || c.step === "done" ? null : c.step === "scale" ? "weighbridge" : SLOT_ROLE[c.step];
+  const owners = props.staff.filter((s) => s.active && s.role === stageRole).map((s) => s.name);
+  const rejectedBy = c.rejected ? [...c.history].reverse().find((h) => h.action === "رد") : undefined;
+  const last = c.history.at(-1);
+  const names = (list: Slot[]) => list.map((s) => SLOT_LABEL[s]).join("، ") || "—";
+  const summary: [string, string][] = [
+    ["مرحله فعلی", c.step === "done" ? "تکمیل‌شده" : c.step === "scale" ? "باسکول و خروج" : SLOT_LABEL[c.step]],
+    ["مسئول فعلی", stageRole ? owners.join("، ") || "کاربر فعالی برای این نقش نیست" : "—"],
+    ["تأییدهای انجام‌شده", names(approved)],
+    ["تأییدهای باقی‌مانده", names(remaining)],
+    ["آخرین تغییر", last ? `${last.at} — ${last.actor}` : c.createdAt],
+    ...(c.rejected ? ([["رد توسط", rejectedBy?.actor ?? "—"], ["علت رد", c.rejectReason]] as [string, string][]) : []),
+  ];
+  const heading = (t: string) => <h3 className="mb-2 text-sm font-semibold text-night">{t}</h3>;
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <section className="rounded-2xl border border-line bg-card p-3">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <section className="rounded-2xl border border-line bg-card p-4 lg:col-span-2">
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <h2 className="text-lg font-bold" dir="ltr">{c.id}</h2>
+          <StatusBadge c={c} />
+        </div>
+        <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
+          {summary.map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="font-medium">{v}</dd></div>)}
+        </dl>
+      </section>
+      <section className="rounded-2xl border border-line bg-card p-4 lg:col-span-2">
+        {heading("اطلاعات مشتری و اقلام کالا")}
+        <p className="text-sm text-muted">مشخصات مشتری و کالا روی تصویر حواله (بخش «حواله و اسناد») است و جداگانه در سامانه ثبت نمی‌شود.</p>
+        <p className="mt-2 text-sm">ثبت‌کننده: {c.createdBy} · {c.createdAt} · {c.route === "export" ? "صادراتی" : "عادی"}{c.note ? ` · ${c.note}` : ""}</p>
+      </section>
+      <section className="min-w-0 rounded-2xl border border-line bg-card p-3">
+        {heading("حواله و اسناد")}
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-bold">{c.id}</h2>
             <p className="text-xs text-muted">{c.route === "export" ? "صادراتی" : "عادی"} — {caseStatus(c)} — {shownName}{vi >= 0 ? " (نسخه قدیمی)" : ""}</p>
           </div>
           <div className="no-print flex flex-wrap gap-2 text-xs">
@@ -699,6 +829,7 @@ function CaseView(props: {
       </section>
       <aside className="space-y-3">
         <section className="rounded-2xl border border-line bg-card p-3 text-sm">
+          {heading("مهر و امضاها")}
           <ol className="space-y-2">
             {pathOf(c).map((s) => {
               const fresh = c.marks.some((m) => m.slot === s && !m.stale);
@@ -719,7 +850,7 @@ function CaseView(props: {
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" className="rounded-lg bg-ok px-3 py-2 text-xs text-card" onClick={() => setKind("stamp")}>تأیید</button>
               <button type="button" className="rounded-lg bg-bad-soft px-3 py-2 text-xs text-bad" onClick={props.onReject}>رد</button>
-              <button type="button" className="rounded-lg bg-paper px-3 py-2 text-xs" onClick={props.onStop}>توقف</button>
+              {STOP_ROLES.includes(props.role) && <button type="button" className="rounded-lg bg-paper px-3 py-2 text-xs" onClick={props.onStop}>توقف</button>}
             </div>
           )}
           {act && kind && (
@@ -759,6 +890,7 @@ function CaseView(props: {
           </form>
         )}
         <section className="rounded-2xl border border-line bg-card p-3 text-xs text-muted">
+          {heading("تاریخچه گردش کار")}
           {c.history.map((h, i) => (
             <p key={i} className="mb-1">{h.at} — {h.actor}: {h.action} {h.note}</p>
           ))}
@@ -771,6 +903,10 @@ function CaseView(props: {
           )}
         </section>
         <section className="rounded-2xl border border-line bg-card p-3">
+          {heading("پیام‌ها و پیوست‌ها")}
+          {c.attachments.map((a, i) => (
+            <button key={i} type="button" className="mb-1 block max-w-full truncate text-xs text-clay" onClick={() => download(a.dataUrl).then((b) => saveFile(b, a.name)).catch(reportSaveError)}>{a.name}</button>
+          ))}
           {c.messages.map((m) => (
             <p key={m.id} className="mb-1 text-sm">{m.who}: {m.text}</p>
           ))}
@@ -1039,7 +1175,7 @@ function ScaleBoard({
   );
 }
 
-function Reports({ cases }: { cases: CaseFile[] }) {
+function Reports({ cases, onOpen }: { cases: CaseFile[]; onOpen: (id: string) => void }) {
   const [kind, setKind] = useState("همه");
   const rows = cases.filter((c) => {
     if (kind === "همه") return true;
@@ -1054,31 +1190,7 @@ function Reports({ cases }: { cases: CaseFile[] }) {
           <button key={k} type="button" className={`rounded-full px-3 py-1 text-sm ${kind === k ? "bg-clay text-card" : "bg-card"}`} onClick={() => setKind(k)}>{k}</button>
         ))}
       </div>
-      <div className="mb-3 flex flex-wrap gap-2">
-        <button type="button" className="rounded-full bg-clay px-4 py-1 text-sm text-card" onClick={() => exportCasesXlsx(rows)}>خروجی Excel ({rows.length} پرونده)</button>
-        <button type="button" className="rounded-full border border-line bg-card px-4 py-1 text-sm" onClick={() => exportCasesCsv(rows)}>خروجی CSV</button>
-      </div>
-      <List rows={rows} onOpen={() => undefined} />
-    </div>
-  );
-}
-
-function StaffTable({ staff, onToggle }: { staff: AppState["staff"]; onToggle: (id: string) => void }) {
-  return (
-    <div className="overflow-x-auto rounded-2xl border border-line bg-card text-sm">
-      <table className="w-full">
-        <tbody>
-          {staff.map((s) => (
-            <tr key={s.id} className="border-t border-line">
-              <td className="px-3 py-2">{s.name}</td>
-              <td className="px-3 py-2">{s.title}</td>
-              <td className="px-3 py-2">{s.username}</td>
-              <td className="px-3 py-2">{s.active ? "فعال" : "غیرفعال / در انتظار تأیید"}</td>
-              <td className="px-3 py-2"><button type="button" className="text-clay" onClick={() => onToggle(s.id)}>تغییر وضعیت</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <CasesTable rows={rows} onOpen={onOpen} />
     </div>
   );
 }

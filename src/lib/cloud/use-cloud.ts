@@ -18,6 +18,8 @@ import {
   rpcStop,
   rpcNewVersion,
 } from "./sync";
+import { noticesToPush } from "./notices";
+import { forgetSessionIfNeeded, setRemember, keepAlive } from "./remember";
 import type { SignupInput } from "@/lib/app/accounts";
 import type { Slot } from "@/lib/app/model";
 
@@ -167,6 +169,7 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
     let alive = true;
     (async () => {
       try {
+        if (await forgetSessionIfNeeded(() => account().deleteSession("current"))) return;
         const user = await account().get();
         if (!alive) return;
         if ((await loadAll(user.$id)) === "pending") {
@@ -184,6 +187,17 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
     };
   }, [loadAll, unsubscribe]);
 
+  useEffect(() => keepAlive(), []);
+
+  const changePassword = useCallback(async (password: string, oldPassword: string): Promise<Result> => {
+    try {
+      await account().updatePassword({ password, oldPassword });
+      return {};
+    } catch (e: any) {
+      return { error: /invalid|credentials|password/i.test(e?.message || "") ? "رمز فعلی درست نیست." : "تغییر رمز انجام نشد." };
+    }
+  }, []);
+
   // ارسال تغییرات محلی به سرور
   const pushDiff = useCallback(async () => {
     const id = uid.current;
@@ -200,9 +214,8 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
       );
       cs.forEach(([c, j]) => L.cases.set(c.id, j));
     }
-    const ns = d.notices
-      .map((n) => [n, JSON.stringify(n)] as const)
-      .filter(([n, j]) => L.notices.get(n.id) !== j);
+    // فقط اعلان‌هایی که روی سرور وجود دارند ارسال می‌شوند (سرور ساخت اعلان از کلاینت را نمی‌پذیرد)
+    const ns = noticesToPush(d.notices, L.notices);
     if (ns.length) {
       await upsertNotices(
         ns.map(([n]) => n),
@@ -257,7 +270,7 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
   }, [flush]);
 
   const login = useCallback(
-    async (username: string, password: string): Promise<Result> => {
+    async (username: string, password: string, remember = true): Promise<Result> => {
       try {
         await account().createEmailPasswordSession(emailOf(username), password);
         const user = await account().get();
@@ -265,6 +278,7 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
           await account().deleteSession("current");
           return { error: "حساب شما هنوز توسط مدیر سیستم تأیید نشده است." };
         }
+        setRemember(remember);
         return {};
       } catch (e: any) {
         const msg = e?.message || "";
@@ -280,6 +294,7 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
   const signup = useCallback(
     async (i: SignupInput): Promise<Result> => {
       try {
+        setRemember(true);
         const email = emailOf(i.username);
         let user: { $id: string };
         try {
@@ -441,6 +456,7 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
     login,
     signup,
     logout,
+    changePassword,
     secureApprove,
     secureReject,
     secureReturn,
