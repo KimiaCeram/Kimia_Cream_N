@@ -11,6 +11,8 @@ export async function startFakeAppwrite() {
   const tables = new Map<string, Map<string, Row>>();
   const table = (id: string) => tables.get(id) ?? tables.set(id, new Map()).get(id)!;
   const labels = new Map<string, string[]>();
+  const passwords = new Map<string, string>();
+  const signedOut: string[] = [];
 
   const server = createServer((req, res) => {
     let raw = "";
@@ -48,6 +50,12 @@ export async function startFakeAppwrite() {
       if (/\/storage\/buckets\/[^/]+\/files\/[^/]+$/.test(url.pathname)) {
         return send(200, { mimeType: "image/png", sizeOriginal: 100 });
       }
+      m = /^\/v1\/users\/([^/]+)\/(password|sessions)$/.exec(url.pathname);
+      if (m) {
+        if (m[2] === "password") passwords.set(m[1], body.password);
+        else signedOut.push(m[1]);
+        return send(200, { $id: m[1] });
+      }
       m = /^\/v1\/users\/([^/]+)(\/labels)?$/.exec(url.pathname);
       if (m) {
         if (m[2]) labels.set(m[1], body.labels);
@@ -59,5 +67,5 @@ export async function startFakeAppwrite() {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   process.env.APPWRITE_FUNCTION_API_ENDPOINT = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
   process.env.APPWRITE_FUNCTION_PROJECT_ID = "test";
-  return { tables, table, labels, close: () => server.close() };
+  return { tables, table, labels, passwords, signedOut, close: () => server.close() };
 }

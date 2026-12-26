@@ -4,6 +4,8 @@ import { cloudEnabled, emailOf, account, getRealtimeClient, APPWRITE, ID } from 
 import {
   fetchCases,
   fetchNotices,
+  finishReset,
+  resetPassword,
   fetchPolicy,
   fetchProfiles,
   localize,
@@ -30,6 +32,9 @@ type Result = { error?: string; info?: string };
 export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppState>>) {
   const [ready, setReady] = useState(!cloudEnabled);
   const [syncError, setSyncError] = useState(false);
+  // ورود با رمز موقت: تا تعیین رمز تازه هیچ داده‌ای بارگذاری نمی‌شود
+  const [mustChange, setMustChange] = useState(false);
+  const tempUsed = useRef("");
   const latest = useRef(data);
   latest.current = data;
   const uid = useRef<string | null>(null);
@@ -174,6 +179,7 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
         if (await forgetSessionIfNeeded(() => account().deleteSession("current"))) return;
         const user = await account().get();
         if (!alive) return;
+        if (user.labels?.includes("mustchange")) return setMustChange(true);
         if ((await loadAll(user.$id)) === "pending") {
           await account().deleteSession("current");
         }
@@ -308,6 +314,12 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
       try {
         await account().createEmailPasswordSession(emailOf(username), password);
         const user = await account().get();
+        if (user.labels?.includes("mustchange")) {
+          tempUsed.current = password;
+          setRemember(remember);
+          setMustChange(true);
+          return {};
+        }
         if ((await loadAll(user.$id)) === "pending") {
           await account().deleteSession("current");
           return { error: "حساب شما هنوز توسط مدیر سیستم تأیید نشده است." };
@@ -389,7 +401,41 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
       /* ignore */
     }
     resetLocal();
+    tempUsed.current = "";
+    setMustChange(false);
   }, [resetLocal, unsubscribe]);
+
+  const setNewPassword = useCallback(
+    async (password: string): Promise<Result> => {
+      if (password === tempUsed.current) return { error: "رمز تازه باید با رمز موقت فرق داشته باشد." };
+      let email: string;
+      try {
+        email = (await account().get()).email;
+        await finishReset(password);
+      } catch (e: any) {
+        return { error: e?.message || "تغییر رمز انجام نشد." };
+      }
+      tempUsed.current = "";
+      try {
+        await account().deleteSession("current").catch(() => {});
+        await account().createEmailPasswordSession(email, password);
+        await loadAll((await account().get()).$id);
+      } catch {
+        /* رمز عوض شده است؛ کاربر از صفحه‌ی ورود وارد می‌شود */
+      }
+      setMustChange(false);
+      return {};
+    },
+    [loadAll],
+  );
+
+  const adminResetPassword = useCallback(async (id: string): Promise<{ password?: string; error?: string }> => {
+    try {
+      return await resetPassword(id);
+    } catch (e: any) {
+      return { error: e?.message || "بازنشانی رمز انجام نشد." };
+    }
+  }, []);
 
   const applyRpc = useCallback(
     (c: CaseFile, notice?: Notice) => {
@@ -494,6 +540,9 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
     signup,
     logout,
     changePassword,
+    mustChange,
+    setNewPassword,
+    adminResetPassword,
     secureApprove,
     secureReject,
     secureReturn,

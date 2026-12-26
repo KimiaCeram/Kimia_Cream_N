@@ -60,6 +60,9 @@ export async function setActive(id: string, active: boolean) {
   await call("setActive", { id, active });
 }
 
+export const resetPassword = (id: string) => call<{ password: string }>("resetPassword", { id });
+export const finishReset = (password: string) => call("finishReset", { password });
+
 /** ایجاد پروفایل پس از ثبت‌نام (معادل handle_new_user) */
 export async function createProfileAfterSignup(_userId: string, _username: string, name: string, requestedRole: string) {
   await call("signup", { name, role: requestedRole });

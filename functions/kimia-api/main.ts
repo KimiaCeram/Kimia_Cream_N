@@ -2,6 +2,7 @@ import { init, users, tablesDB, storage, APPWRITE } from "./client";
 import * as wf from "./workflow";
 import { guardCase } from "./guard";
 import { assertStoredFile } from "./files";
+import { MUST_CHANGE, tempPassword } from "./password";
 import { DEFAULT_POLICY } from "../../src/lib/app/model";
 import { ApiError, conflict, isConflictError, validatePolicy } from "./security";
 
@@ -29,7 +30,19 @@ function requireId(value: unknown, msg: string): string {
   return value;
 }
 
-async function handle(uid: string, b: any) {
+async function handle(uid: string, b: any, log: (message: string) => void) {
+  const mustChange = (await users().get({ userId: uid })).labels?.includes(MUST_CHANGE);
+  if (b.action === "finishReset") {
+    forbid(mustChange);
+    await profile(uid);
+    if (typeof b.password !== "string" || b.password.length < 8 || b.password.length > 256) {
+      throw new ApiError(400, "رمز عبور باید حداقل ۸ کاراکتر باشد.", "INVALID_PASSWORD");
+    }
+    await users().updatePassword({ userId: uid, password: b.password });
+    await users().updateLabels({ userId: uid, labels: ["kimia"] });
+    return {};
+  }
+  if (mustChange) throw new ApiError(403, "ابتدا رمز موقت را تغییر دهید.", "MUST_CHANGE_PASSWORD");
   if (b.action === "signup") {
     if (typeof b.name !== "string" || !b.name.trim()) {
       throw new ApiError(400, "نام را وارد کنید.", "INVALID_REQUEST");
@@ -46,8 +59,29 @@ async function handle(uid: string, b: any) {
       forbid(me.role === "admin" && b.id !== uid);
       requireId(b.id, "شناسه کاربر نامعتبر است.");
       await wf.setActive(b.id, !!b.active);
-      await users().updateLabels({ userId: b.id, labels: b.active ? ["kimia"] : [] });
+      const pending = (await users().get({ userId: b.id })).labels?.includes(MUST_CHANGE);
+      await users().updateLabels({ userId: b.id, labels: pending ? [MUST_CHANGE] : b.active ? ["kimia"] : [] });
       return {};
+    }
+    case "resetPassword": {
+      forbid(me.role === "admin" && b.id !== uid);
+      const id = requireId(b.id, "شناسه کاربر نامعتبر است.");
+      await profile(id).catch(() => {
+        throw new ApiError(400, "بازنشانی رمز فقط برای حساب فعال ممکن است.", "INACTIVE_TARGET");
+      });
+      const before = (await users().get({ userId: id })).labels ?? [];
+      const password = tempPassword();
+      // اول دسترسی به داده‌ها بسته می‌شود، بعد رمز عوض و نشست‌ها پایان می‌یابند
+      await users().updateLabels({ userId: id, labels: [MUST_CHANGE] });
+      try {
+        await users().updatePassword({ userId: id, password });
+      } catch (e) {
+        await users().updateLabels({ userId: id, labels: before });
+        throw e;
+      }
+      await users().deleteSessions({ userId: id });
+      log(`password reset: admin=${uid} user=${id}`);
+      return { password };
     }
     case "policy":
       forbid(me.role === "admin" || me.role === "salesManager");
@@ -103,7 +137,7 @@ async function handle(uid: string, b: any) {
   }
 }
 
-export default async ({ req, res, error }: any) => {
+export default async ({ req, res, error, log }: any) => {
   const uid = req.headers["x-appwrite-user-id"];
   if (!uid) return res.json({ error: "وارد نشده‌اید.", code: "UNAUTHORIZED" }, 401);
   try {
@@ -117,7 +151,7 @@ export default async ({ req, res, error }: any) => {
     if (!body || typeof body !== "object" || typeof body.action !== "string") {
       throw new ApiError(400, "درخواست نامعتبر است.", "INVALID_REQUEST");
     }
-    return res.json(await handle(uid, body));
+    return res.json(await handle(uid, body, log));
   } catch (e: any) {
     const status = e instanceof ApiError ? e.status : 500;
     const code = e instanceof ApiError ? e.code : "ERROR";

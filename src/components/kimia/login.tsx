@@ -76,7 +76,7 @@ export function AuthScreen(props: {
                   <label className="flex items-center gap-2"><input type="checkbox" checked={props.remember} onChange={(e) => props.setRemember(e.target.checked)} /> مرا به خاطر بسپار</label>
                   <button type="button" className="text-clay" onClick={() => setHelp(!help)} aria-expanded={help}>بازیابی رمز عبور</button>
                 </div>
-                {help && <p className="pop-in rounded-xl bg-paper px-3 py-2 text-xs text-muted">حساب‌ها با نام کاربری ساخته می‌شوند و ایمیل ندارند؛ برای بازیابی رمز با مدیر سیستم تماس بگیرید.</p>}
+                {help && <p className="pop-in rounded-xl bg-paper px-3 py-2 text-xs text-muted">حساب‌ها با نام کاربری ساخته می‌شوند و ایمیل ندارند. از مدیر سیستم بخواهید رمز موقت بسازد؛ پس از ورود با آن، رمز تازه می‌گذارید.</p>}
               </>
             ) : (
               <>

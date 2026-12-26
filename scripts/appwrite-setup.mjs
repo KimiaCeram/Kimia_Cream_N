@@ -37,7 +37,9 @@ if (dep.status !== "ready") throw new Error("انتشار Function ناموفق 
 const { rows } = await db.listRows({ databaseId, tableId: "profiles", queries: [Query.limit(5000)] });
 for (const p of rows) {
   await db.updateRow({ databaseId, tableId: "profiles", rowId: p.$id, permissions: [`read("user:${p.$id}")`, ...read] });
-  await users.updateLabels({ userId: p.$id, labels: p.active ? ["kimia"] : [] });
+  // کاربری که رمز موقت دارد تا تغییر آن همان‌طور می‌ماند
+  const pending = (await users.get({ userId: p.$id })).labels.includes("mustchange");
+  await users.updateLabels({ userId: p.$id, labels: pending ? ["mustchange"] : p.active ? ["kimia"] : [] });
   console.log(p.username, p.role, p.active ? "فعال" : "غیرفعال");
 }
 

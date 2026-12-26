@@ -34,6 +34,7 @@ import { validateSignup } from "@/lib/app/accounts";
 import { useWeighbridge } from "@/lib/weighbridge/use-weighbridge";
 import { badgeText, loadPrefs, ownNotices, savePrefs } from "@/lib/app/notice-alerts";
 import { AlertSettings, NoticePopups } from "@/components/kimia/notice-alerts";
+import { ForcePasswordScreen, TempPasswordDialog } from "@/components/kimia/password-reset";
 
 type Page = "dash" | "inbox" | "new" | "cases" | "havaleh" | "file" | "scale" | "archive" | "notices" | "reports" | "staff" | "settings" | "profile" | "password";
 
@@ -87,6 +88,7 @@ export function KimiaApp() {
   const [authError, setAuthError] = useState("");
   const [ask, setAsk] = useState<Ask | null>(null);
   const [alertPrefs, setAlertPrefs] = useState(loadPrefs);
+  const [temp, setTemp] = useState<{ name: string; password: string } | null>(null);
 
   const cloud = useCloud(data, setData);
 
@@ -144,6 +146,10 @@ export function KimiaApp() {
         </div>
       </div>
     );
+  }
+
+  if (cloud.mustChange) {
+    return <ForcePasswordScreen onSave={cloud.setNewPassword} onCancel={() => void cloud.logout()} />;
   }
 
   if (!me) {
@@ -535,6 +541,11 @@ export function KimiaApp() {
                 meId={who.id}
                 nav={NAV}
                 ask={setAsk}
+                onReset={who.role === "admin" ? async (id) => {
+                  const r = await cloud.adminResetPassword(id);
+                  if (!r.password) return ping(r.error ?? "بازنشانی رمز انجام نشد.", 4000);
+                  setTemp({ name: data.staff.find((s) => s.id === id)?.name ?? "", password: r.password });
+                } : undefined}
                 onToggle={(id) => patch((d) => ({ ...d, staff: d.staff.map((s) => (s.id === id ? { ...s, active: !s.active } : s)) }))}
               />
             )}
@@ -553,6 +564,7 @@ export function KimiaApp() {
       <NoticePopups key={who.id} notices={data.notices} prefs={alertPrefs} onOpen={openNotice} />
       {cloud.syncError && <div className="no-print fixed top-3 left-1/2 z-30 -translate-x-1/2 rounded-full bg-bad px-4 py-1.5 text-xs text-card">ارسال به سرور ناموفق بود؛ دوباره تلاش می‌شود.</div>}
       {toast && <div role="status" className="pop-in fixed inset-x-4 bottom-4 z-30 mx-auto max-w-md rounded-xl bg-night px-4 py-3 text-center text-sm text-white shadow-lg">{toast}</div>}
+      {temp && <TempPasswordDialog name={temp.name} password={temp.password} onClose={() => setTemp(null)} />}
       {ask && <ConfirmDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
     </div>
   );

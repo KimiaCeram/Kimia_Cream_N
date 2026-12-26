@@ -9,6 +9,7 @@ export function StaffManager(props: {
   nav: { label: string; roles: Role[] }[];
   ask: (a: Ask) => void;
   onToggle: (id: string) => void;
+  onReset?: (id: string) => void;
 }) {
   const [q, setQ] = useState("");
   const [state, setState] = useState("");
@@ -50,6 +51,15 @@ export function StaffManager(props: {
                 </td>
                 <td className="px-3 py-2.5">
                   <div className="flex justify-end gap-2">
+                    {props.onReset && s.id !== props.meId && s.active && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost !px-3 !py-1 whitespace-nowrap"
+                        onClick={() => props.ask({ title: "بازنشانی رمز", text: `رمز ${s.name} عوض می‌شود و از همه‌ی دستگاه‌ها خارج می‌شود. پیش از ادامه مطمئن شوید درخواست از خود اوست.`, confirm: "رمز موقت ساخته شود", danger: true, run: () => props.onReset?.(s.id) })}
+                      >
+                        بازنشانی رمز
+                      </button>
+                    )}
                     <button type="button" className="btn btn-ghost !px-3 !py-1" onClick={() => setSel(sel === s.id ? null : s.id)}>سوابق</button>
                     {s.id !== props.meId && (
                       <button
