@@ -145,7 +145,8 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
       last.current = {
         cases: new Map(cases.map((c) => [c.id, JSON.stringify(c)])),
         notices: new Map(notices.map((n) => [n.id, JSON.stringify(n)])),
-        policy: policy ? JSON.stringify(policy) : "",
+        // اگر ردیف سیاست هنوز ساخته نشده، مقدار پیش‌فرض «تغییر» حساب نشود
+        policy: JSON.stringify(policy ?? latest.current.policy),
         active: new Map(staff.map((s) => [s.id, s.active])),
       };
       uid.current = id;

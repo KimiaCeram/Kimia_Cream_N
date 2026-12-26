@@ -1,5 +1,5 @@
 import { ApiError, assertWeights } from "./security";
-import { approvalsComplete, pathOf, SLOT_ROLE, type CaseFile, type Staff, type AppState, type Slot } from "../../src/lib/app/model";
+import { approvalsComplete, canActOnStep, pathOf, type CaseFile, type Staff, type AppState, type Slot } from "../../src/lib/app/model";
 
 const deny = (): never => { throw new ApiError(403, "این تغییر برای نقش شما مجاز نیست.", "FORBIDDEN"); };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -25,6 +25,10 @@ export function guardCase(me: Staff, old: CaseFile | null, c: CaseFile, policy: 
       attachments: (c.attachments ?? []).map(cleanAttachment), messages: [],
     };
   }
+  // پرونده‌ی تازه‌ای که شماره‌اش تکراری است نباید روی پرونده‌ی دیگری نوشته شود
+  if (c.createdAt !== old.createdAt || c.createdBy !== old.createdBy) {
+    throw new ApiError(409, "شماره پرونده تکراری است؛ صفحه را تازه کنید و دوباره ثبت کنید.", "DUPLICATE_CASE");
+  }
   const next: CaseFile = { ...old };
   // پیام و پیوست: فقط افزودن
   const newMessages = (c.messages ?? []).filter((m) => !old.messages.some((x) => x.id === m.id));
@@ -42,7 +46,7 @@ export function guardCase(me: Staff, old: CaseFile | null, c: CaseFile, policy: 
     const path = pathOf(old);
     const from = path.indexOf(old.step as Slot);
     const to = path.indexOf(c.step as Slot);
-    if (!open || to < 0 || to >= from || !(me.role === "admin" || me.role === SLOT_ROLE[old.step as Slot])) deny();
+    if (!open || to < 0 || to >= from || !canActOnStep(me.role, old.step)) deny();
     next.step = c.step;
     next.marks = old.marks.map((m) => (path.indexOf(m.slot) >= to ? { ...m, stale: true } : m));
     next.history = [...old.history, log("ارجاع", c.history.at(-1)?.note ?? "")];

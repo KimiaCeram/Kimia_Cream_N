@@ -103,6 +103,11 @@ export const SLOT_ROLE: Record<Slot, Role> = {
   ceo: "ceo",
 };
 
+/** فقط نقش دقیقِ مرحله‌ی جاری حق تأیید، رد و ارجاع دارد؛ مدیر سیستم هیچ مرحله‌ای ندارد. */
+export function canActOnStep(role: Role, step: string): boolean {
+  return Object.hasOwn(SLOT_ROLE, step) && SLOT_ROLE[step as Slot] === role;
+}
+
 export function pathOf(c: Pick<CaseFile, "needAccountant" | "needFinance">): Slot[] {
   const steps: Slot[] = ["sales", "salesMgr"];
   if (c.needAccountant) steps.push("accountant");

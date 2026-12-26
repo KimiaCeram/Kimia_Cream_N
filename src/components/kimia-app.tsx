@@ -14,6 +14,7 @@ import { ChangePassword, Profile, StaffManager } from "@/components/kimia/accoun
 import { ConfirmDialog, StatusBadge, type Ask } from "@/components/kimia/ui";
 import {
   approvalsComplete,
+  canActOnStep,
   DEFAULT_POLICY,
   caseStatus,
   nowStamp,
@@ -55,14 +56,17 @@ const NAV: { id: Page; label: string; group: string; roles: Role[] }[] = [
 /** همان نقش‌هایی که سرور اجازه‌ی توقف می‌دهد */
 const STOP_ROLES: Role[] = ["admin", "ceo", "salesManager", "finance"];
 
-function canAct(role: Role, c: CaseFile) {
-  if (c.rejected || c.stopped || c.step === "done" || c.step === "scale") return false;
-  if (role === "admin") return true;
-  return SLOT_ROLE[c.step] === role;
+function isActionable(c: CaseFile) {
+  return !(c.rejected || c.stopped || c.step === "done" || c.step === "scale");
 }
 
-function canReturn(role: Role) {
-  return role === "admin" || role === "ceo" || role === "salesManager" || role === "finance";
+function canAct(role: Role, c: CaseFile) {
+  return isActionable(c) && canActOnStep(role, c.step);
+}
+
+/** برگشت و ارجاع: فقط مسئول مرحله‌ی جاری */
+function canReturn(role: Role, c: CaseFile) {
+  return canAct(role, c) && (role === "ceo" || role === "salesManager" || role === "finance");
 }
 
 export function KimiaApp() {
@@ -273,7 +277,8 @@ export function KimiaApp() {
   }
 
   async function sendBack(id: string, to: Slot, reason: string) {
-    if (!canReturn(who.role)) return ping("مجوز برگشت ندارید");
+    const c = data.cases.find((x) => x.id === id);
+    if (!c || !canReturn(who.role, c)) return ping("مجوز برگشت ندارید");
 
     if (CLOUD) {
       setBusy(true);
@@ -305,7 +310,11 @@ export function KimiaApp() {
   }
 
   function refer(id: string, to: Slot, reason: string) {
-    // ارجاع هنوز فقط سمت کلاینت است (کم‌حساس‌تر)
+    const c = data.cases.find((x) => x.id === id);
+    if (!c || !canReturn(who.role, c)) return ping("مجوز ارجاع ندارید");
+    const path = pathOf(c);
+    if (path.indexOf(to) >= path.indexOf(c.step as Slot)) return ping("ارجاع فقط به مرحله قبلی ممکن است");
+    // ثبت ارجاع از مسیر saveCase انجام و در سرور کنترل می‌شود
     updateCase(
       id,
       (c) => ({
@@ -420,7 +429,8 @@ export function KimiaApp() {
                 onCreate={(item) => {
                   const row: CaseFile = {
                     ...item,
-                    id: "PR-1404-" + String(600 + data.cases.length),
+                    // بزرگ‌ترین شماره‌ی موجود + ۱؛ شمردن پرونده‌ها می‌توانست شماره‌ی تکراری بسازد
+                    id: "PR-1404-" + String(1 + Math.max(599, ...data.cases.map((x) => Number(/^PR-1404-(\d+)$/.exec(x.id)?.[1] ?? 0)))),
                     createdAt: nowStamp(),
                     createdBy: who.name,
                     step: "sales",
@@ -636,6 +646,8 @@ function CaseView(props: {
   const [vi, setVi] = useState(-1);
   const [full, setFull] = useState(false);
   const act = canAct(props.role, c);
+  // توقف مثل قبل: مدیر سیستم روی هر پرونده‌ی باز، بقیه فقط در نوبت خودشان
+  const canStop = STOP_ROLES.includes(props.role) && (act || (props.role === "admin" && isActionable(c)));
   const olds = c.versions ?? [];
   const shown = vi >= 0 && olds[vi] ? olds[vi] : { name: c.originalName, url: c.originalUrl };
   const shownUrl = shown.url;
@@ -846,11 +858,11 @@ function CaseView(props: {
           </ol>
           {c.policyNote && <p className="mt-2 text-xs text-muted">{c.policyNote}</p>}
           {c.rejectReason && <p className="mt-2 text-bad">رد: {c.rejectReason}</p>}
-          {act && (
+          {(act || canStop) && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className="rounded-lg bg-ok px-3 py-2 text-xs text-card" onClick={() => setKind("stamp")}>تأیید</button>
-              <button type="button" className="rounded-lg bg-bad-soft px-3 py-2 text-xs text-bad" onClick={props.onReject}>رد</button>
-              {STOP_ROLES.includes(props.role) && <button type="button" className="rounded-lg bg-paper px-3 py-2 text-xs" onClick={props.onStop}>توقف</button>}
+              {act && <button type="button" className="rounded-lg bg-ok px-3 py-2 text-xs text-card" onClick={() => setKind("stamp")}>تأیید</button>}
+              {act && <button type="button" className="rounded-lg bg-bad-soft px-3 py-2 text-xs text-bad" onClick={props.onReject}>رد</button>}
+              {canStop && <button type="button" className="rounded-lg bg-paper px-3 py-2 text-xs" onClick={props.onStop}>توقف</button>}
             </div>
           )}
           {act && kind && (
@@ -866,7 +878,7 @@ function CaseView(props: {
             </fieldset>
           )}
         </section>
-        {canReturn(props.role) && (
+        {canReturn(props.role, c) && (
           <form
             className="space-y-2 rounded-2xl border border-line bg-card p-3"
             onSubmit={(e) => {

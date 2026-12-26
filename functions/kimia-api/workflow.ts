@@ -1,4 +1,4 @@
-import type { CaseFile, AppState, Role, Staff, Slot } from "../../src/lib/app/model";
+import { canActOnStep, type CaseFile, type AppState, type Role, type Staff, type Slot } from "../../src/lib/app/model";
 import {
   account,
   tablesDB,
@@ -360,27 +360,6 @@ function nowTehran(): string {
   });
 }
 
-function roleForStep(step: string): Role | null {
-  switch (step) {
-    case "sales":
-      return "sales";
-    case "salesMgr":
-      return "salesManager";
-    case "accountant":
-      return "accountant";
-    case "finance":
-      return "finance";
-    case "ceo":
-      return "ceo";
-    default:
-      return null;
-  }
-}
-
-function canActOnStep(role: Role, step: string): boolean {
-  return role === "admin" || role === roleForStep(step);
-}
-
 function approvalPath(needAcc: boolean, needFin: boolean): string[] {
   const path = ["sales", "salesMgr"];
   if (needAcc) path.push("accountant");
@@ -534,8 +513,8 @@ export async function rpcReject(caseId: string, reason: string): Promise<RpcResu
   const me = await getMyProfile();
   if (reason.trim().length < 2) fail("REASON_REQUIRED");
   const c = await loadCase(caseId);
-  if (c.rejected || c.stopped || c.step === "done") fail("CASE_NOT_ACTIONABLE");
-  if (!canActOnStep(me.role, c.step) && me.role !== "admin") fail("FORBIDDEN_ROLE");
+  if (c.rejected || c.stopped || c.step === "done" || c.step === "scale") fail("CASE_NOT_ACTIONABLE");
+  if (!canActOnStep(me.role, c.step)) fail("FORBIDDEN_ROLE");
 
   const now = nowTehran();
   const hist = { at: now, actor: me.name, action: "رد", note: reason.trim() };
@@ -554,8 +533,8 @@ export async function rpcReturn(caseId: string, toSlot: string, reason: string):
   const me = await getMyProfile();
   if (reason.trim().length < 2) fail("REASON_REQUIRED");
   const c = await loadCase(caseId);
-  if (c.rejected || c.stopped || c.step === "done") fail("CASE_NOT_ACTIONABLE");
-  if (!canActOnStep(me.role, c.step) && me.role !== "admin") fail("FORBIDDEN_ROLE");
+  if (c.rejected || c.stopped || c.step === "done" || c.step === "scale") fail("CASE_NOT_ACTIONABLE");
+  if (!canActOnStep(me.role, c.step)) fail("FORBIDDEN_ROLE");
 
   const { path, toIdx } = assertCanReturn(c, toSlot);
 
