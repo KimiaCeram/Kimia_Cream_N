@@ -8,6 +8,8 @@ const repoUrl = (pkg.repository && (pkg.repository.url || pkg.repository)) || ""
 const releasesUrl = repoUrl ? repoUrl.replace(/\.git$/, "") + "/releases/latest" : "";
 const send = (s) => win && !win.isDestroyed() && win.webContents.send("update:status", s);
 
+// ویندوز برای نمایش اعلان سیستمی به شناسه‌ی برنامه نیاز دارد
+app.setAppUserModelId("ir.kimiaceram.app");
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 

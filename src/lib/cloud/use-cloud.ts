@@ -19,6 +19,7 @@ import {
   rpcNewVersion,
 } from "./sync";
 import { noticesToPush } from "./notices";
+import { ownNotices } from "@/lib/app/notice-alerts";
 import { forgetSessionIfNeeded, setRemember, keepAlive } from "./remember";
 import type { SignupInput } from "@/lib/app/accounts";
 import type { Slot } from "@/lib/app/model";
@@ -270,6 +271,38 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
     return () => window.removeEventListener("online", on);
   }, [flush]);
 
+  // موبایل در پس‌زمینه اتصال زنده را قطع می‌کند؛ هنگام بازگشت، اعلان‌های جاافتاده را بگیر
+  useEffect(() => {
+    if (!cloudEnabled) return;
+    const refresh = async () => {
+      const id = uid.current;
+      if (!id || document.hidden) return;
+      try {
+        const remote = await fetchNotices();
+        if (uid.current !== id) return;
+        setData((d) => {
+          const local = new Map(d.notices.map((n) => [n.id, n]));
+          const added = remote.filter((n) => !local.has(n.id));
+          const readElsewhere = new Set(remote.filter((n) => n.read && local.get(n.id)?.read === false).map((n) => n.id));
+          if (!added.length && !readElsewhere.size) return d;
+          for (const n of remote) {
+            if (!local.has(n.id) || readElsewhere.has(n.id)) last.current.notices.set(n.id, JSON.stringify(n));
+          }
+          return { ...d, notices: [...added, ...d.notices.map((n) => (readElsewhere.has(n.id) ? { ...n, read: true } : n))] };
+        });
+      } catch {
+        /* بعداً دوباره */
+      }
+    };
+    const on = () => void refresh();
+    document.addEventListener("visibilitychange", on);
+    window.addEventListener("online", on);
+    return () => {
+      document.removeEventListener("visibilitychange", on);
+      window.removeEventListener("online", on);
+    };
+  }, [setData]);
+
   const login = useCallback(
     async (username: string, password: string, remember = true): Promise<Result> => {
       try {
@@ -361,7 +394,10 @@ export function useCloud(data: AppState, setData: Dispatch<SetStateAction<AppSta
   const applyRpc = useCallback(
     (c: CaseFile, notice?: Notice) => {
       last.current.cases.set(c.id, JSON.stringify(c));
-      if (notice?.id) last.current.notices.set(notice.id, JSON.stringify(notice));
+      if (notice?.id) {
+        last.current.notices.set(notice.id, JSON.stringify(notice));
+        ownNotices.add(notice.id);
+      }
       setData((d) => {
         const cases = d.cases.map((x) => (x.id === c.id ? c : x));
         const notices = notice?.id

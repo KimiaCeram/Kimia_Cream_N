@@ -38,6 +38,10 @@ self.addEventListener("message", (e) => { if (e.data === "SKIP_WAITING") self.sk
 self.addEventListener("activate", (e) => e.waitUntil(
   caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("kimia-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
 ));
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window" }).then((cs) => cs[0] && cs[0].focus()));
+});
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;

@@ -32,6 +32,8 @@ import { cloudEnabled as CLOUD } from "@/lib/cloud/client";
 import { useCloud } from "@/lib/cloud/use-cloud";
 import { validateSignup } from "@/lib/app/accounts";
 import { useWeighbridge } from "@/lib/weighbridge/use-weighbridge";
+import { badgeText, loadPrefs, ownNotices, savePrefs } from "@/lib/app/notice-alerts";
+import { AlertSettings, NoticePopups } from "@/components/kimia/notice-alerts";
 
 type Page = "dash" | "inbox" | "new" | "cases" | "havaleh" | "file" | "scale" | "archive" | "notices" | "reports" | "staff" | "settings" | "profile" | "password";
 
@@ -84,6 +86,7 @@ export function KimiaApp() {
   const [remember, setRemember] = useState(true);
   const [authError, setAuthError] = useState("");
   const [ask, setAsk] = useState<Ask | null>(null);
+  const [alertPrefs, setAlertPrefs] = useState(loadPrefs);
 
   const cloud = useCloud(data, setData);
 
@@ -102,7 +105,9 @@ export function KimiaApp() {
   }, [meId, meRole]);
 
   function notify(text: string, caseId: string, d: AppState): AppState {
-    return { ...d, notices: [{ id: "n" + Date.now(), text, at: nowStamp(), caseId, read: false }, ...d.notices] };
+    const id = "n" + Date.now();
+    ownNotices.add(id);
+    return { ...d, notices: [{ id, text, at: nowStamp(), caseId, read: false }, ...d.notices] };
   }
   async function login(username: string, password: string) {
     setBusy(true);
@@ -341,6 +346,13 @@ export function KimiaApp() {
     updateCase(id, (c) => ({ ...c, stopped: true, history: [...c.history, { at: nowStamp(), actor: who.name, action: "توقف", note: reason.trim() }] }), "پرونده متوقف شد.");
   }
 
+  const unreadCount = data.notices.filter((n) => !n.read).length;
+
+  function openNotice(n: AppState["notices"][number]) {
+    patch((d) => ({ ...d, notices: d.notices.map((x) => (x.id === n.id ? { ...x, read: true } : x)) }));
+    go(n.caseId ? "file" : "notices", n.caseId || undefined);
+  }
+
   const found = q.trim() ? visible.slice(0, 6) : [];
 
   return (
@@ -400,9 +412,9 @@ export function KimiaApp() {
                 </div>
               )}
             </div>
-            <button type="button" onClick={() => go("notices")} aria-label="اعلان‌ها" className="relative p-1">
+            <button type="button" onClick={() => go("notices")} aria-label={unreadCount ? `اعلان‌ها، ${badgeText(unreadCount)} خوانده‌نشده` : "اعلان‌ها"} className="relative p-1.5">
               <Bell size={19} />
-              {data.notices.some((n) => !n.read) && <span className="absolute top-0 left-0 h-2.5 w-2.5 rounded-full bg-brand-red" />}
+              {unreadCount > 0 && <span aria-hidden className="absolute -top-1 -left-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-brand-red px-1 text-[11px] leading-none font-bold text-white">{badgeText(unreadCount)}</span>}
             </button>
           </header>
           <main key={page} className="page-in mx-auto max-w-7xl p-4 md:p-6">
@@ -498,22 +510,22 @@ export function KimiaApp() {
               <CasesTable key="archive" rows={data.cases.filter((c) => c.step === "scale" || c.step === "done")} onOpen={openCase} documents />
             )}
             {page === "notices" && (
+              <>
+              <AlertSettings prefs={alertPrefs} onChange={(p) => { savePrefs(p); setAlertPrefs(p); }} />
               <section className="rounded-2xl border border-line bg-card">
                 {data.notices.map((n) => (
                   <button
                     key={n.id}
                     type="button"
                     className="block w-full border-b border-line px-4 py-3 text-right"
-                    onClick={() => {
-                      patch((d) => ({ ...d, notices: d.notices.map((x) => (x.id === n.id ? { ...x, read: true } : x)) }));
-                      if (n.caseId) go("file", n.caseId);
-                    }}
+                    onClick={() => openNotice(n)}
                   >
                     <div className={n.read ? "text-muted" : "font-medium"}>{n.text}</div>
                     <div className="text-xs text-muted">{n.at}</div>
                   </button>
                 ))}
               </section>
+              </>
             )}
             {page === "reports" && <Reports cases={visible} onOpen={openCase} />}
             {page === "staff" && (
@@ -538,6 +550,7 @@ export function KimiaApp() {
           </main>
         </div>
       </div>
+      <NoticePopups key={who.id} notices={data.notices} prefs={alertPrefs} onOpen={openNotice} />
       {cloud.syncError && <div className="no-print fixed top-3 left-1/2 z-30 -translate-x-1/2 rounded-full bg-bad px-4 py-1.5 text-xs text-card">ارسال به سرور ناموفق بود؛ دوباره تلاش می‌شود.</div>}
       {toast && <div role="status" className="pop-in fixed inset-x-4 bottom-4 z-30 mx-auto max-w-md rounded-xl bg-night px-4 py-3 text-center text-sm text-white shadow-lg">{toast}</div>}
       {ask && <ConfirmDialog key={ask.title} ask={ask} onClose={() => setAsk(null)} />}
