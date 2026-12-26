@@ -35,7 +35,7 @@ export function StaffManager(props: {
         </select>
       </div>
       <div className="overflow-x-auto rounded-2xl border border-line bg-card">
-        <table className="w-full min-w-[640px] text-sm">
+        <table className="staff-table w-full min-w-[640px] text-sm">
           <thead className="bg-paper">
             <tr>{["نام", "نام کاربری", "نقش", "واحد", "وضعیت حساب", ""].map((h) => <th key={h} className="px-3 py-2.5 text-right">{h}</th>)}</tr>
           </thead>

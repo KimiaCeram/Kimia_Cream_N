@@ -401,7 +401,7 @@ export function KimiaApp() {
         {menu && <button className="fade-in fixed inset-0 z-[15] bg-black/40 md:hidden" aria-label="بستن منو" onClick={() => setMenu(false)} />}
         <div className="min-w-0 flex-1">
           <header className="no-print sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-card px-4 py-3">
-            <button type="button" className="md:hidden" onClick={() => setMenu(true)} aria-label="منو"><Menu /></button>
+            <button type="button" className="-m-2 p-2 md:hidden" onClick={() => setMenu(true)} aria-label="منو"><Menu /></button>
             <h1 className="hidden font-semibold whitespace-nowrap sm:block">{page === "file" ? "پرونده حواله" : nav.find((n) => n.id === page)?.label}</h1>
             <div className="relative mr-auto w-full max-w-sm">
               <Search className="pointer-events-none absolute top-3 right-2.5 text-muted" size={16} />
@@ -773,7 +773,7 @@ function CaseView(props: {
           <h2 className="text-lg font-bold" dir="ltr">{c.id}</h2>
           <StatusBadge c={c} />
         </div>
-        <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
+        <dl className="grid gap-x-6 gap-y-3 text-sm max-sm:grid-cols-2 max-sm:gap-x-3 sm:grid-cols-2 xl:grid-cols-3">
           {summary.map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="font-medium">{v}</dd></div>)}
         </dl>
       </section>

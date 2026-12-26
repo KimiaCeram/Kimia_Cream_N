@@ -40,7 +40,7 @@ export function Dashboard(props: {
         ))}
       </div>
       <Panel title="دسترسی سریع">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-2">
           {props.quick.map((q) => (
             <button key={q.label} type="button" onClick={q.run} className="btn btn-ghost">{q.icon}{q.label}</button>
           ))}

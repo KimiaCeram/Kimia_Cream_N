@@ -145,3 +145,22 @@ table th { color: var(--color-muted); font-weight: 600; }
   .print-only { display: block; }
   body { background: #fff; }
 }
+
+/* ───── فقط موبایل ───── */
+@media screen and (max-width: 767px) {
+  /* کمتر از ۱۶px باعث زوم خودکار آیفون هنگام تایپ می‌شود */
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
+
+  /* جدول کاربران به‌صورت کارت، بدون اسکرول افقی */
+  .staff-table { display: block; min-width: 0; }
+  .staff-table thead { display: none; }
+  .staff-table tbody { display: block; }
+  .staff-table tr { display: grid; grid-template-columns: 1fr 1fr; padding: 0.5rem 0; border-top: 1px solid var(--color-line); }
+  .staff-table td { display: block; min-width: 0; overflow-wrap: anywhere; border: 0; padding: 0.25rem 0.75rem; }
+  .staff-table td:first-child, .staff-table td:last-child { grid-column: 1 / -1; }
+  .staff-table td:first-child { font-weight: 700; }
+  .staff-table td:nth-child(2)::before { content: "نام کاربری: "; color: var(--color-muted); }
+  .staff-table td:nth-child(3)::before { content: "نقش: "; color: var(--color-muted); }
+  .staff-table td:nth-child(4)::before { content: "واحد: "; color: var(--color-muted); }
+  .staff-table td:last-child > div { flex-wrap: wrap; justify-content: flex-start; }
+}
