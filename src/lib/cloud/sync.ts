@@ -191,6 +191,12 @@ async function rpc(action: string, args: object): Promise<RpcResult> {
   return { case: (await localize([r.case]))[0], notice: r.notice };
 }
 
+export const sendChat = (to: string, text: string) => call("chat", { to, text });
+export async function fetchChats() {
+  const res = await tablesDB().listRows({ databaseId: DB(), tableId: "chats", queries: [Query.orderDesc("$createdAt"), Query.limit(500)] });
+  return (res.rows as any[]).reverse().map((r) => ({ id: r.$id as string, sender: r.sender as string, recipient: r.recipient as string, text: r.text as string, at: r.$createdAt as string }));
+}
+
 export const rpcApprove = (caseId: string, method: "stamp" | "sign", dataUrl?: string, pos?: import("../app/placement").Pos) => rpc("approve", { caseId, method, dataUrl, pos });
 export const rpcReject = (caseId: string, reason: string) => rpc("reject", { caseId, reason });
 export const rpcReturn = (caseId: string, to: string, reason: string) => rpc("return", { caseId, to, reason });

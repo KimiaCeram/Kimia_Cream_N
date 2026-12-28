@@ -11,15 +11,16 @@ export function guardCase(me: Staff, old: CaseFile | null, c: CaseFile, policy: 
   const log = (action: string, note: string) => ({ at: stamp(), actor: me.name, action, note });
   if (!old) {
     if (!["admin", "sales", "salesManager"].includes(me.role)) deny();
-    const override = me.role === "admin" || me.role === "salesManager";
     const rule = policy[c.route === "export" ? "export" : "normal"];
+    const slots = pathOf({ slots: c.slots, needAccountant: rule.accountant, needFinance: rule.finance });
     return {
       ...c,
+      slots,
       createdBy: me.name,
       versions: [],
-      needAccountant: override ? !!c.needAccountant : rule.accountant,
-      needFinance: override ? !!c.needFinance : rule.finance,
-      step: "sales", rejected: false, rejectReason: "", returned: false, stopped: false, exit: null,
+      needAccountant: slots.includes("accountant"),
+      needFinance: slots.includes("finance"),
+      step: slots[0]!, rejected: false, rejectReason: "", returned: false, stopped: false, exit: null,
       marks: [],
       history: [log("بارگذاری تصویر حواله", c.originalName)],
       attachments: (c.attachments ?? []).map(cleanAttachment), messages: [],

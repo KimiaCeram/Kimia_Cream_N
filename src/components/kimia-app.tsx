@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { FILE_ACCEPT, fileProblem } from "@/lib/app/files";
 import { exportInvoice } from "@/lib/app/export-invoice";
 import type { MouseEvent } from "react";
+import { Chat } from "@/components/kimia/chat";
 import { reportSaveError, saveFile } from "@/lib/save-file";
 import { download, useDocPages } from "@/lib/app/use-doc-pages";
 import { detectPaper, FULL_PAGE, slotPos, toQuad, type Pos, type Pt, type Quad } from "@/lib/app/placement";
@@ -36,7 +37,7 @@ import { badgeText, loadPrefs, ownNotices, savePrefs } from "@/lib/app/notice-al
 import { AlertSettings, NoticePopups } from "@/components/kimia/notice-alerts";
 import { ForcePasswordScreen, TempPasswordDialog } from "@/components/kimia/password-reset";
 
-type Page = "dash" | "inbox" | "new" | "cases" | "havaleh" | "file" | "scale" | "archive" | "notices" | "reports" | "staff" | "settings" | "profile" | "password";
+type Page = "chat" | "dash" | "inbox" | "new" | "cases" | "havaleh" | "file" | "scale" | "archive" | "notices" | "reports" | "staff" | "settings" | "profile" | "password";
 
 const ALL: Role[] = ["admin", "ceo", "salesManager", "finance", "accountant", "sales", "archive", "weighbridge"];
 
@@ -51,6 +52,7 @@ const NAV: { id: Page; label: string; group: string; roles: Role[] }[] = [
   { id: "archive", group: "مدیریت و نظارت", label: "بایگانی اسناد", roles: ["admin", "archive", "salesManager", "ceo"] },
   { id: "staff", group: "مدیریت و نظارت", label: "مدیریت کاربران", roles: ["admin"] },
   { id: "settings", group: "مدیریت و نظارت", label: "تنظیمات سیستم", roles: ["admin", "salesManager"] },
+  { id: "chat", group: "حساب کاربری", label: "گفتگو", roles: ALL },
   { id: "notices", group: "حساب کاربری", label: "اعلان‌ها", roles: ALL },
   { id: "profile", group: "حساب کاربری", label: "پروفایل من", roles: ALL },
   { id: "password", group: "حساب کاربری", label: "تغییر رمز عبور", roles: ALL },
@@ -69,7 +71,7 @@ function canAct(role: Role, c: CaseFile) {
 
 /** برگشت و ارجاع: فقط مسئول مرحله‌ی جاری */
 function canReturn(role: Role, c: CaseFile) {
-  return canAct(role, c) && (role === "ceo" || role === "salesManager" || role === "finance");
+  return canAct(role, c) && (role === "ceo" || role === "salesManager" || role === "finance" || role === "accountant");
 }
 
 export function KimiaApp() {
@@ -253,7 +255,7 @@ export function KimiaApp() {
         versions: [...(c.versions ?? []), { name: c.originalName, url: c.originalUrl, at: nowStamp(), by: who.name }],
         originalName: name,
         originalUrl: url,
-        step: "sales",
+        step: pathOf(c)[0]!,
         returned: true,
         rejected: false,
         marks: c.marks.map((m) => ({ ...m, stale: true })),
@@ -451,7 +453,7 @@ export function KimiaApp() {
                     id: "PR-1404-" + String(1 + Math.max(599, ...data.cases.map((x) => Number(/^PR-1404-(\d+)$/.exec(x.id)?.[1] ?? 0)))),
                     createdAt: nowStamp(),
                     createdBy: who.name,
-                    step: "sales",
+                    step: pathOf(item)[0]!,
                     rejected: false,
                     rejectReason: "",
                     returned: false,
@@ -468,6 +470,7 @@ export function KimiaApp() {
                 }}
               />
             )}
+            {page === "chat" && <Chat me={who.id} staff={data.staff} />}
             {page === "cases" && <CasesTable key="cases" rows={data.cases} onOpen={openCase} />}
             {page === "file" && open && (
               <CaseView
@@ -572,7 +575,7 @@ export function KimiaApp() {
 
 function Icon({ id }: { id: Page }) {
   const Glyph = {
-    dash: LayoutDashboard, inbox: Stamp, new: FilePlus2, cases: FileText, havaleh: Upload, file: FileText, scale: Scale,
+    chat: Bell, dash: LayoutDashboard, inbox: Stamp, new: FilePlus2, cases: FileText, havaleh: Upload, file: FileText, scale: Scale,
     archive: Archive, notices: Bell, reports: BarChart3, staff: Users, settings: Settings, profile: UserRound, password: KeyRound,
   }[id];
   return <Glyph size={16} />;
@@ -585,18 +588,17 @@ function NewCase({
 }: {
   policy: AppState["policy"];
   canOverride: boolean;
-  onCreate: (c: Pick<CaseFile, "route" | "needAccountant" | "needFinance" | "policyNote" | "note" | "originalName" | "originalUrl">) => void;
+  onCreate: (c: Pick<CaseFile, "slots" | "route" | "needAccountant" | "needFinance" | "policyNote" | "note" | "originalName" | "originalUrl">) => void;
 }) {
   const [route, setRoute] = useState<"normal" | "export">("normal");
   const defaults = route === "export" ? policy.export : policy.normal;
-  const [acc, setAcc] = useState(defaults.accountant);
-  const [fin, setFin] = useState(defaults.finance);
   const [note, setNote] = useState("");
   const [policyNote, setPolicyNote] = useState("");
   const [file, setFile] = useState<{ name: string; url: string } | null>(null);
+  const fromPolicy = () => pathOf({ needAccountant: defaults.accountant, needFinance: defaults.finance });
+  const [slots, setSlots] = useState<Slot[]>(fromPolicy);
   useEffect(() => {
-    setAcc(defaults.accountant);
-    setFin(defaults.finance);
+    setSlots(fromPolicy());
   }, [defaults.accountant, defaults.finance]);
   return (
     <form
@@ -604,10 +606,12 @@ function NewCase({
       onSubmit={(e) => {
         e.preventDefault();
         if (!file) return;
+        if (!slots.length) return window.alert("دست‌کم یک سمت را برای تأیید انتخاب کنید.");
         onCreate({
           route,
-          needAccountant: canOverride ? acc : defaults.accountant,
-          needFinance: canOverride ? fin : defaults.finance,
+          slots,
+          needAccountant: slots.includes("accountant"),
+          needFinance: slots.includes("finance"),
           policyNote,
           note,
           originalName: file.name,
@@ -639,8 +643,12 @@ function NewCase({
           <option value="export">صادراتی</option>
         </select>
       </label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={canOverride ? acc : defaults.accountant} disabled={!canOverride} onChange={(e) => setAcc(e.target.checked)} /> تأیید حسابدار لازم است</label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={canOverride ? fin : defaults.finance} disabled={!canOverride} onChange={(e) => setFin(e.target.checked)} /> تأیید مدیر مالی لازم است</label>
+      <fieldset className="space-y-1 text-sm">
+        <legend className="font-semibold">تأیید چه سمت‌هایی لازم است؟</legend>
+        {(Object.keys(SLOT_LABEL) as Slot[]).map((k) => (
+          <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={slots.includes(k)} onChange={(e) => setSlots(e.target.checked ? [...slots, k] : slots.filter((x) => x !== k))} /> {SLOT_LABEL[k]}</label>
+        ))}
+      </fieldset>
       {canOverride && <input value={policyNote} onChange={(e) => setPolicyNote(e.target.value)} placeholder="علت تغییر مسیر، اگر با پیش‌فرض فرق دارد" className="w-full rounded-lg border border-line px-3 py-2 text-sm" />}
       <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="توضیح اختیاری" className="w-full rounded-lg border border-line px-3 py-2 text-sm" />
       <button className="rounded-lg bg-clay px-4 py-2 text-sm text-card" type="submit">ثبت پرونده</button>
@@ -773,6 +781,10 @@ function CaseView(props: {
           <h2 className="text-lg font-bold" dir="ltr">{c.id}</h2>
           <StatusBadge c={c} />
         </div>
+        {c.returned && (() => {
+          const h = [...c.history].reverse().find((x) => x.action === "برگشت برای اصلاح" || x.action === "ارجاع");
+          return h?.note ? <p role="note" className="mb-3 whitespace-pre-wrap rounded-lg border border-clay p-3 text-sm"><b>یادداشت برگشت از {h.actor}:</b>{"\n"}{h.note}</p> : null;
+        })()}
         <dl className="grid gap-x-6 gap-y-3 text-sm max-sm:grid-cols-2 max-sm:gap-x-3 sm:grid-cols-2 xl:grid-cols-3">
           {summary.map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="font-medium">{v}</dd></div>)}
         </dl>
@@ -919,7 +931,7 @@ function CaseView(props: {
                 <option key={s} value={s}>{SLOT_LABEL[s]}</option>
               ))}
             </select>
-            <input value={reason} onChange={(e) => setReason(e.target.value)} required placeholder="علت" className="w-full rounded-lg border border-line px-2 py-2 text-sm" />
+            <textarea value={reason} onChange={(e) => setReason(e.target.value)} required rows={4} maxLength={2000} aria-label="دلایل و درخواست‌ها" placeholder="دلایل برگشت و درخواست‌های خود را بنویسید" className="w-full rounded-lg border border-line px-2 py-2 text-sm" />
             <div className="flex gap-2">
               <button className="rounded-lg bg-night px-3 py-2 text-xs text-card" type="submit">برگشت</button>
               <button className="rounded-lg bg-paper px-3 py-2 text-xs" type="button" onClick={() => reason.trim() && props.onRefer(to, reason.trim())}>ارجاع</button>
@@ -929,7 +941,7 @@ function CaseView(props: {
         <section className="rounded-2xl border border-line bg-card p-3 text-xs text-muted">
           {heading("تاریخچه گردش کار")}
           {c.history.map((h, i) => (
-            <p key={i} className="mb-1">{h.at} — {h.actor}: {h.action} {h.note}</p>
+            <p key={i} className="mb-1">{h.at} — {h.actor}: {h.action} <span className="whitespace-pre-wrap">{h.note}</span></p>
           ))}
           {c.exit && (
             <p className="mt-2 text-ink">

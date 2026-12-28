@@ -1,4 +1,4 @@
-import { canActOnStep, type CaseFile, type AppState, type Role, type Staff, type Slot } from "../../src/lib/app/model";
+import { canActOnStep, pathOf, SLOT_LABEL, type CaseFile, type AppState, type Role, type Staff, type Slot } from "../../src/lib/app/model";
 import {
   account,
   tablesDB,
@@ -360,14 +360,6 @@ function nowTehran(): string {
   });
 }
 
-function approvalPath(needAcc: boolean, needFin: boolean): string[] {
-  const path = ["sales", "salesMgr"];
-  if (needAcc) path.push("accountant");
-  if (needFin) path.push("finance");
-  path.push("ceo");
-  return path;
-}
-
 async function getMyProfile(): Promise<Staff> {
   const me = await account().get();
   const doc = await tablesDB().getRow({ databaseId: DB(), tableId: TBL.profiles, rowId: me.$id });
@@ -456,7 +448,7 @@ export async function rpcApprove(
   const safeUrl = validateImageDataUrl(dataUrl);
   const safePos = validatePos(pos);
 
-  const path = approvalPath(!!c.needAccountant, !!c.needFinance);
+  const path = pathOf(c);
   const idx = path.indexOf(c.step);
   if (idx < 0) fail("INVALID_STEP");
   const nextStep = idx < path.length - 1 ? path[idx + 1] : "scale";
@@ -556,7 +548,7 @@ export async function rpcReturn(caseId: string, toSlot: string, reason: string):
   };
   const saved = await commitCase(c, updated, me.id);
   const notice = await insertNotice(
-    `پرونده برای اصلاح به مرحله قبل برگشت.`,
+    `${me.name} پرونده ${caseId} را به «${SLOT_LABEL[toSlot as Slot]}» برگشت داد: ${reason.trim()}`,
     caseId,
     me.id,
   );
@@ -628,7 +620,7 @@ export async function rpcNewVersion(
     versions: vers,
     originalName: name,
     originalUrl: storedUrl,
-    step: "sales",
+    step: pathOf(c)[0]!,
     returned: true,
     rejected: false,
     marks: (c.marks || []).map((m) => ({ ...m, stale: true })),

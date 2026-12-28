@@ -59,6 +59,8 @@ export type CaseFile = {
   route: "normal" | "export";
   needAccountant: boolean;
   needFinance: boolean;
+  /** سمت‌هایی که بارگذارنده برای این حواله انتخاب کرده */
+  slots?: Slot[];
   policyNote: string;
   note: string;
   originalName: string;
@@ -108,7 +110,9 @@ export function canActOnStep(role: Role, step: string): boolean {
   return Object.hasOwn(SLOT_ROLE, step) && SLOT_ROLE[step as Slot] === role;
 }
 
-export function pathOf(c: Pick<CaseFile, "needAccountant" | "needFinance">): Slot[] {
+export function pathOf(c: Pick<CaseFile, "needAccountant" | "needFinance" | "slots">): Slot[] {
+  const chosen = (Object.keys(SLOT_LABEL) as Slot[]).filter((s) => c.slots?.includes(s));
+  if (chosen.length) return chosen;
   const steps: Slot[] = ["sales", "salesMgr"];
   if (c.needAccountant) steps.push("accountant");
   if (c.needFinance) steps.push("finance");

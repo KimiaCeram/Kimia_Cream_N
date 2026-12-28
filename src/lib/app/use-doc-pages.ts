@@ -8,7 +8,7 @@ export async function download(url: string) {
   // Appwrite وقتی کوکی شخص ثالث بسته است، نشست را اینجا نگه می‌دارد
   const fallback = url.startsWith("http") ? localStorage.getItem("cookieFallback") : null;
   if (fallback) headers["X-Fallback-Cookies"] = fallback;
-  const res = await fetch(url, url.startsWith("http") ? { credentials: "include", headers } : undefined);
+  const res = await fetch(url, url.startsWith("http") ? { credentials: "include", headers, cache: "no-store" } : undefined);
   if (!res.ok) throw new Error(String(res.status));
   return res.blob();
 }

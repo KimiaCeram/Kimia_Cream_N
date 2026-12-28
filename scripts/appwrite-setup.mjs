@@ -49,6 +49,12 @@ for (const tableId of ["profiles", "6b295a5a001cb806678b", "6b295ae60020c4f95053
   const own = tableId === "profiles";
   await db.updateTable({ databaseId, tableId, name: t.name, permissions: own ? [] : read, rowSecurity: own, enabled: t.enabled });
 }
+// گفتگوی کاربران: هر پیام فقط برای فرستنده و گیرنده (یا گروه) خواندنی است
+const ignore = (e) => { if (e.code !== 409) throw e; };
+await db.createTable({ databaseId, tableId: "chats", name: "chats", permissions: [], rowSecurity: true }).catch(ignore);
+for (const [key, size] of [["sender", 64], ["recipient", 64], ["text", 2000]]) {
+  await db.createStringColumn({ databaseId, tableId: "chats", key, size, required: true }).catch(ignore);
+}
 const b = await storage.getBucket({ bucketId: "case-files" });
 await storage.updateBucket({
   bucketId: b.$id, name: b.name, permissions: ['create("label:kimia")', ...read], fileSecurity: false, enabled: b.enabled,

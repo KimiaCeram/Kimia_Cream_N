@@ -1,3 +1,4 @@
+import { pathOf, type Slot } from "../../src/lib/app/model";
 export type Pos = { x: number; y: number; w: number; h: number; r: number };
 
 /** خطاهای قابل‌نمایش به کلاینت؛ جزئیات داخلی فقط در لاگ سرور. */
@@ -81,22 +82,16 @@ export function validateImageDataUrl(dataUrl: unknown): string | undefined {
 export type ReturnCheck = {
   needAccountant: boolean;
   needFinance: boolean;
+  slots?: Slot[];
   step: string;
 };
 
 /**
  * برگشت فقط به مرحله‌ای که در مسیر واقعی پرونده است و اکیداً قبل از مرحله فعلی است.
  */
-function approvalPath(needAccountant: boolean, needFinance: boolean): string[] {
-  const path = ["sales", "salesMgr"];
-  if (needAccountant) path.push("accountant");
-  if (needFinance) path.push("finance");
-  path.push("ceo");
-  return path;
-}
 
 export function assertCanReturn(c: ReturnCheck, toSlot: string): { path: string[]; toIdx: number } {
-  const path = approvalPath(!!c.needAccountant, !!c.needFinance);
+  const path = pathOf(c) as string[];
   const fromIdx = path.indexOf(c.step);
   const toIdx = path.indexOf(toSlot);
   if (fromIdx < 0 || toIdx < 0) {

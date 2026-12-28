@@ -186,5 +186,7 @@ test("signature placement must remain fully inside the page", async () => {
   const { validatePos } = await import("./security");
   assert.deepEqual(validatePos({ x: 0.5, y: 0.5, w: 0.2, h: 0.2, r: 0 }), { x: 0.5, y: 0.5, w: 0.2, h: 0.2, r: 0 });
   assert.throws(() => validatePos({ x: 0.05, y: 0.5, w: 0.2, h: 0.2, r: 0 }), /کادر امضا/);
-  assert.throws(() => validatePos({ x: 0.5, y: 0.5, w: 0.8, h: 0.2, r: 45 }), /کادر امضا/);
+  // همین کادر بدون چرخش داخل برگه است و فقط پس از چرخش بیرون می‌زند
+  assert.ok(validatePos({ x: 0.5, y: 0.3, w: 0.8, h: 0.2, r: 0 }));
+  assert.throws(() => validatePos({ x: 0.5, y: 0.3, w: 0.8, h: 0.2, r: 90 }), /کادر امضا/);
 });

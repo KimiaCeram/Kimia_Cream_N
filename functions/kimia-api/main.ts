@@ -122,6 +122,15 @@ async function handle(uid: string, b: any, log: (message: string) => void) {
       }
       return {};
     }
+    case "chat": {
+      const text = String(b.text ?? "").trim().slice(0, 2000);
+      const to = requireId(b.to, "گیرنده نامعتبر است.");
+      forbid(text);
+      if (to !== "all") await profile(to);
+      const permissions = to === "all" ? ['read("label:kimia")'] : [...new Set([uid, to])].map((id) => `read("user:${id}")`);
+      await tablesDB().createRow({ databaseId: db, tableId: "chats", rowId: crypto.randomUUID(), data: { sender: uid, recipient: to, text }, permissions });
+      return {};
+    }
     case "approve":
       return wf.rpcApprove(requireId(b.caseId, "شناسه پرونده نامعتبر است."), b.method, b.dataUrl, b.pos);
     case "reject":
